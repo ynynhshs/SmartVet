@@ -48,7 +48,7 @@ const feedingEventSchema = new mongoose.Schema(
         // Current outcome of the feeding attempt.
         status: {
             type: String,
-            enum: ['running', 'completed', 'failed', 'cancelled'],
+            enum: ['running', 'completed', 'failed', 'cancelled', 'tare'],
             required: true,
             default: 'running',
             index: true
@@ -58,7 +58,7 @@ const feedingEventSchema = new mongoose.Schema(
         requestedGrams: {
             type: Number,
             required: [true, 'Requested food quantity is required.'],
-            min: [1, 'Requested quantity must be at least 1 gram.'],
+            min: [0, 'Requested quantity cannot be negative.'],
             max: [5000, 'Requested quantity cannot exceed 5000 grams.']
         },
 

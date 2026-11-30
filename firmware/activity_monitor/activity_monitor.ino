@@ -5,8 +5,8 @@
 #include <math.h>
 
 // --- 1. ENTER YOUR DETAILS HERE ---
-const char* ssid = "rotsenairac";
-const char* password = "PrettyFamily083155!"; // Your WiFi Password
+const char* ssid = "iPhone 15 Pro Max";
+const char* password = "123456789"; // Your WiFi Password
 const char* deviceToken = "2b87a6e6a1e1c62fb57b1523d76113946160c3a64d67fa215eecb745fa040015"; // Rotate in the dashboard if this sketch is shared
 const char* serverUrl = "https://smartvet-3yqh.onrender.com/api/iot/activity-records";
 

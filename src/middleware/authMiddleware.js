@@ -2,6 +2,8 @@
 const User = require('../models/User');
 const VeterinaryUser = require('../models/VeterinaryUser');
 
+const { requireDeviceAuth } = require('../middleware/deviceAuthMiddleware');
+
 const {
     verifyAccessToken
 } = require('../services/authService');
@@ -109,5 +111,6 @@ function authorizeRoles(...allowedRoles) {
 
 module.exports = {
     requireAuth,
-    authorizeRoles
+    authorizeRoles,
+    requireDeviceAuth
 };

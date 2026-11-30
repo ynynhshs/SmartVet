@@ -1,24 +1,26 @@
 const express = require('express');
 const mongoose = require('mongoose');
+const crypto = require('crypto');
+const { body } = require('express-validator');
 
 const FeedingEvent = require('../models/FeedingEvent');
+const AuditLog = require('../models/AuditLog');
 const { attachActors } = require('../services/actorService');
 
 const {
     requireAuth,
-    authorizeRoles
+    authorizeRoles,
+    requireDeviceAuth
 } = require('../middleware/authMiddleware');
 
 const router = express.Router();
-
-// Only authenticated veterinary staff can view feeding history.
-router.use(requireAuth, authorizeRoles('veterinarian', 'veterinary_staff', 'veterinary'));
 
 const allowedStatuses = [
     'running',
     'completed',
     'failed',
-    'cancelled'
+    'cancelled',
+    'tare'
 ];
 
 // GET /api/clinic/feeding-events
@@ -31,6 +33,10 @@ const allowedStatuses = [
  */
 router.get('/', async (req, res, next) => {
     try {
+        // Feeding history is veterinary staff only (vet, veterinary_staff, veterinary).
+        if (!req.user || !['veterinarian', 'veterinary_staff', 'veterinary'].includes(req.user.role)) {
+            return res.status(403).json({ success: false, message: 'Veterinary staff access only.' });
+        }
         const filter = {};
 
         // Validate optional pet and device database IDs.
@@ -134,6 +140,168 @@ router.get('/', async (req, res, next) => {
     } catch (error) {
         return next(error);
     }
-});
+})
+
+// POST /api/clinic/feeding-events
+// Records a dispense report from a registered feeder device. Authenticates
+// the device via X-Device-Token (no JWT is needed from the hardware).
+router.post(
+    '/',
+    [requireDeviceAuth],
+    async (req, res, next) => {
+        try {
+            const body = req.body;
+
+            if (!mongoose.isValidObjectId(body.petId)) {
+                return res.status(400).json({ success: false, message: 'A valid petId is required.' });
+            }
+            if (!mongoose.isValidObjectId(body.deviceId)) {
+                return res.status(400).json({ success: false, message: 'A valid deviceId is required.' });
+            }
+            if (body.scheduleId !== undefined && body.scheduleId !== null && !mongoose.isValidObjectId(body.scheduleId)) {
+                return res.status(400).json({ success: false, message: 'A valid scheduleId is required.' });
+            }
+            if (typeof body.requestedGrams !== 'number' || body.requestedGrams < 1 || body.requestedGrams > 5000) {
+                return res.status(400).json({ success: false, message: 'requestedGrams must be a number between 1 and 5000.' });
+            }
+            if (typeof body.dispensedGrams !== 'number' || body.dispensedGrams < 0 || body.dispensedGrams > 5000) {
+                return res.status(400).json({ success: false, message: 'dispensedGrams must be a number between 0 and 5000.' });
+            }
+            if (!['running', 'completed', 'failed', 'cancelled'].includes(body.status)) {
+                return res.status(400).json({ success: false, message: 'Invalid status.' });
+            }
+            if (body.source !== 'scheduled' && body.source !== 'manual') {
+                return res.status(400).json({ success: false, message: 'source must be scheduled or manual.' });
+            }
+            if (!body.startedAt || (typeof body.startedAt !== 'string' && !(body.startedAt instanceof Date)) || isNaN(new Date(body.startedAt))) {
+                return res.status(400).json({ success: false, message: 'startedAt is required.' });
+            }
+            if (body.completedAt && (typeof body.completedAt !== 'string' && !(body.completedAt instanceof Date)) || isNaN(new Date(body.completedAt))) {
+                return res.status(400).json({ success: false, message: 'completedAt must be a valid Date.' });
+            }
+
+            const eventId = body.eventId || crypto.randomUUID();
+
+            const event = await FeedingEvent.create({
+                petId: body.petId,
+                deviceId: body.deviceId,
+                scheduleId: body.scheduleId,
+                eventId,
+                source: body.source,
+                status: body.status,
+                requestedGrams: body.requestedGrams,
+                dispensedGrams: body.dispensedGrams,
+                startedAt: body.startedAt,
+                completedAt: body.completedAt,
+                failureReason: body.status === 'failed' ? body.failureReason : undefined,
+                triggeredBy: req.device.createdBy,
+            });
+
+            await AuditLog.create({
+                actorUserId: req.device.createdBy,
+                source: 'device',
+                action: 'FEEDING_EVENT_RECORDED',
+                entityType: 'feeding_event',
+                entityId: event._id,
+                summary: `Feeding event ${event.eventId} recorded by device ${req.device.deviceCode} for pet ${event.petId}.`
+            });
+
+            return res.status(201).json({
+                success: true,
+                message: 'Feeding event recorded.',
+                event: {
+                    id: event._id.toString(),
+                    eventId,
+                    status: event.status,
+                    requestedGrams: event.requestedGrams,
+                    dispensedGrams: event.dispensedGrams,
+                    startedAt: event.startedAt,
+                    completedAt: event.completedAt,
+                    createdBy: { id: req.device.createdBy, fullName: req.device.createdBy.toString() }
+                }
+            });
+        } catch (error) {
+            if (error instanceof mongoose.Error.ValidationError) {
+                return res.status(400).json({ success: false, message: 'The feeding event failed validation.' });
+            }
+            return next(error);
+        }
+    }
+);
+
+// POST /api/clinic/feeding-events/tare
+// Vet asks a registered feeder to reset its scale to 0.0 g. Writes a tare event
+// into the feeding history and returns the feeder so the app can act on it.
+router.post(
+    '/tare',
+    [
+        requireAuth,
+        authorizeRoles('veterinarian', 'veterinary_staff', 'veterinary'),
+        requireDeviceAuth,
+        body('deviceId')
+            .isMongoId()
+            .withMessage('A valid feeder database ID is required.')
+    ],
+    async (req, res, next) => {
+        try {
+            const { deviceId } = req.body;
+
+            if (!mongoose.isValidObjectId(deviceId)) {
+                return res.status(400).json({ success: false, message: 'A valid deviceId is required.' });
+            }
+
+            const device = await Device.findById(deviceId)
+                .select('deviceCode deviceType status petId');
+
+            if (!device) {
+                return res.status(404).json({ success: false, message: 'Feeder device not found.' });
+            }
+
+            if (device.status !== 'active') {
+                return res.status(409).json({ success: false, message: 'Feeder device is not active.' });
+            }
+
+            const eventId = 'TARE-' + crypto.randomUUID();
+
+            const event = await FeedingEvent.create({
+                petId: device.petId || undefined,
+                deviceId,
+                eventId,
+                source: 'manual',
+                status: 'tare',
+                requestedGrams: 0,
+                dispensedGrams: 0,
+                triggeredBy: req.user.id
+            });
+
+            await AuditLog.create({
+                actorUserId: req.user.id,
+                source: 'user',
+                action: 'FEEDING_TARE_REQUESTED',
+                entityType: 'feeding_event',
+                entityId: event._id,
+                summary: `Veterinary staff requested a scale tare for feeder ${device.deviceCode}.`
+            });
+
+            return res.status(200).json({
+                success: true,
+                message: 'Scale tare requested for the feeder.',
+                device: {
+                    id: device._id.toString(),
+                    deviceCode: device.deviceCode,
+                    deviceType: device.deviceType,
+                    status: device.status,
+                    pet: device.petId ? { id: device.petId.toString(), name: device.petId.name } : null
+                },
+                tareRequested: true
+            });
+        } catch (error) {
+            if (error instanceof mongoose.Error.ValidationError) {
+                return res.status(400).json({ success: false, message: 'The tare request failed validation.' });
+            }
+            return next(error);
+        }
+    }
+);
 
 module.exports = router;
