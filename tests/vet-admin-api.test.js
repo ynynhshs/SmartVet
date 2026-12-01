@@ -65,7 +65,7 @@ class MockQuery {
 
 /**
  * Verifies administrator-only access to the vet admin APIs: staff role gates,
- * user listing/creation/update rules, settings validation, device filtering,
+ * overview and user access rules, settings validation, device filtering,
  * audit-log queries, and the audit entries written along the way.
  */
 test('veterinary administration APIs enforce the administrator role', async () => {
@@ -287,13 +287,26 @@ test('veterinary administration APIs enforce the administrator role', async () =
     };
 
     // --- Role gate ---------------------------------------------------------
-    for (const path of ['/users', '/settings', '/devices', '/audit-logs']) {
+    for (const path of ['/overview', '/users', '/settings', '/devices', '/audit-logs']) {
         const response = await fetch(`${baseUrl}/api/clinic/admin${path}`, {
             headers: staffHeaders
         });
 
         assert.equal(response.status, 403, `${path} must reject veterinary_staff`);
     }
+
+    const overviewResponse = await fetch(
+        `${baseUrl}/api/clinic/admin/overview`,
+        { headers: administratorHeaders }
+    );
+    const overviewData = await overviewResponse.json();
+    assert.equal(overviewResponse.status, 200);
+    assert.deepEqual(overviewData.systemOverview, {
+        registeredOwners: 0,
+        registeredPets: 0,
+        registeredDevices: 0,
+        veterinaryStaff: 1
+    });
 
     // --- User listing ------------------------------------------------------
     const listResponse = await fetch(`${baseUrl}/api/clinic/admin/users`, {

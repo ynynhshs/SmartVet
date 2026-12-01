@@ -321,7 +321,13 @@ function redirectByRole(user) {
         admin: '/admin/dashboard.html'
     };
 
-    const destination = destinations[user?.role];
+    // Translate the server's role name to the route key the browser knows.
+    // Server roles: 'veterinarian' (admin), 'veterinary_staff' (staff), 'owner'.
+    // Browser route keys: 'owner', 'veterinary' (clinic), 'admin'.
+    const roleKey = user?.role === 'veterinarian' ? 'admin'
+                  : user?.role === 'veterinary_staff' ? 'veterinary'
+                  : user?.role;
+    const destination = destinations[roleKey];
 
     if (!destination) {
         SmartVetSession.clear();

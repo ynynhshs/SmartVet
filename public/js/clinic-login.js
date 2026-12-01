@@ -81,6 +81,10 @@ clinicLoginForm.addEventListener('submit', async (event) => {
         }
 
         SmartVetSession.save(data.accessToken, data.user);
+
+        // Route all clinic staff to the same veterinary dashboard.
+        // Administrator access is handled server-side via the
+        // data-administrator-only attribute on navigation items.
         window.location.assign('/clinic/dashboard.html');
     } catch (error) {
         clinicLoginMessage.textContent = error.message || 'Unable to sign in.';

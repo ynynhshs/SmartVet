@@ -127,6 +127,39 @@ async function writeAdminAudit(req, action, summary, entityType = 'user', entity
 // User account management
 // ---------------------------------------------------------------------------
 
+// GET /api/clinic/admin/overview
+/**
+ * Return the headline system counts for the administrator overview without
+ * loading audit-log entries.
+ */
+router.get('/overview', requireAdministrator, async (_req, res, next) => {
+    try {
+        const [
+            registeredOwners,
+            registeredPets,
+            registeredDevices,
+            veterinaryStaff
+        ] = await Promise.all([
+            User.countDocuments({}),
+            Pet.countDocuments({}),
+            Device.countDocuments({}),
+            VeterinaryUser.countDocuments({})
+        ]);
+
+        return res.status(200).json({
+            success: true,
+            systemOverview: {
+                registeredOwners,
+                registeredPets,
+                registeredDevices,
+                veterinaryStaff
+            }
+        });
+    } catch (error) {
+        return next(error);
+    }
+});
+
 // GET /api/clinic/admin/users
 // List every veterinary staff account.
 /**
