@@ -213,91 +213,34 @@
                 </div>
             </div>
 
-            <!-- Clinic analytics: vaccination status donut + registration trend -->
+            <!-- Pending Approvals Queue -->
             <section class="workspace-panel clinic-analytics-panel">
                 <div class="section-heading">
                     <div>
-                        <h2>Clinic Analytics</h2>
+                        <h2>Pending Approvals Queue</h2>
                         <p class="muted">
-                            Vaccination status across every registered pet, and how quickly new registrations are arriving.
+                            Recently registered pets waiting for review. Click
+                            "Approve" to accept or "View Details" to inspect.
                         </p>
                     </div>
                 </div>
 
-                <div class="analytics-grid">
-                    <div class="analytics-block">
-                        <h3 class="analytics-title">Overall Vaccination Status</h3>
-                        <p class="muted analytics-subtitle">
-                            Grouped by each pet's most urgent recorded due date.
-                        </p>
+                <div id="pendingApprovalsList" class="pending-approvals-list" aria-live="polite">
+                    <p class="muted">No pending approvals yet.</p>
+                </div>
 
-                        <div class="donut-layout">
-                            <div class="donut-wrap">
-                                <svg
-                                    class="donut-chart"
-                                    id="vaccinationStatusDonut"
-                                    viewBox="0 0 42 42"
-                                    role="img"
-                                    aria-labelledby="vaccinationStatusDonutTitle">
-                                    <title id="vaccinationStatusDonutTitle">
-                                        Overall vaccination status of registered pets
-                                    </title>
-                                    <circle
-                                        class="donut-track"
-                                        cx="21"
-                                        cy="21"
-                                        r="15.9155"></circle>
-                                </svg>
-
-                                <div class="donut-center">
-                                    <strong id="vaccinationStatusTotal">—</strong>
-                                    <span>Registered Pets</span>
-                                </div>
-                            </div>
-
-                            <ul class="donut-legend">
-                                <li>
-                                    <span class="donut-swatch donut-swatch-up-to-date"></span>
-                                    <span class="donut-label">Up to Date</span>
-                                    <strong id="vaccinationStatusUpToDate">—</strong>
-                                </li>
-                                <li>
-                                    <span class="donut-swatch donut-swatch-due-soon"></span>
-                                    <span class="donut-label">Due Within 30 Days</span>
-                                    <strong id="vaccinationStatusDueSoon">—</strong>
-                                </li>
-                                <li>
-                                    <span class="donut-swatch donut-swatch-overdue"></span>
-                                    <span class="donut-label">Overdue</span>
-                                    <strong id="vaccinationStatusOverdue">—</strong>
-                                </li>
-                            </ul>
-                        </div>
-                    </div>
-
-                    <div class="analytics-block">
-                        <h3 class="analytics-title">New Pet Registrations Over Time</h3>
-                        <p class="muted analytics-subtitle">
-                            Monthly sign-ups for the last six months, including the pending review queue.
-                        </p>
-
-                        <div class="line-chart-wrap">
-                            <svg
-                                class="line-chart"
-                                id="registrationTrendChart"
-                                viewBox="0 0 320 200"
-                                role="img"
-                                aria-labelledby="registrationTrendChartTitle">
-                                <title id="registrationTrendChartTitle">
-                                    Line chart of new pet registrations per month
-                                </title>
-                            </svg>
-                        </div>
-
-                        <p class="muted line-chart-footnote" id="registrationTrendSummary">
-                            Registration trend will appear here.
+                <div class="section-heading" style="margin-top:24px">
+                    <div>
+                        <h2>Recent Patient History</h2>
+                        <p class="muted">
+                            Latest clinic activity — registrations, vaccinations,
+                            and approvals, ordered newest first.
                         </p>
                     </div>
+                </div>
+
+                <div id="recentPatientHistory" class="recent-history-feed" aria-live="polite">
+                    <p class="muted">No recent activity yet.</p>
                 </div>
             </section>
 
