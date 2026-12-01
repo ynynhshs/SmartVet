@@ -104,6 +104,11 @@
                 <span>Reports & Exports</span>
             </button>
 
+            <button type="button" class="nav-item" data-view="feedingSchedules">
+                <span class="nav-icon" aria-hidden="true">🕒</span>
+                <span>Feeding Schedules</span>
+            </button>
+
             <!-- Administrator-only areas. Hidden for veterinary_staff. -->
             <button
                 type="button"
@@ -367,6 +372,20 @@
                             <strong>Vaccination Records</strong>
                             <small>
                                 Record a vaccination or review history.
+                            </small>
+                        </span>
+                        <span class="quick-arrow" aria-hidden="true">→</span>
+                    </button>
+
+                    <button
+                        type="button"
+                        class="quick-action"
+                        data-view-target="feedingSchedules">
+                        <span class="quick-action-icon" aria-hidden="true">⏰</span>
+                        <span>
+                            <strong>Feeding Schedules</strong>
+                            <small>
+                                Give the feeder its daily/weekly feeding plan.
                             </small>
                         </span>
                         <span class="quick-arrow" aria-hidden="true">→</span>
@@ -1019,7 +1038,122 @@
             </section>
         </section>
 
-                <!-- DEVICE MANAGEMENT -->
+        <!-- FEEDING SCHEDULES -->
+        <section
+            class="clinic-view"
+            id="feedingSchedulesSection"
+            data-page="feedingSchedules"
+            hidden>
+
+            <div class="page-heading">
+                <div>
+                    <p class="page-eyebrow">FEEDING</p>
+                    <h1>Feeding Schedules</h1>
+                    <p class="muted">
+                        Give the automatic feeder its daily/weekly feeding plan.
+                        The vet sets it; the owner only sees the dispensed
+                        results.
+                    </p>
+                </div>
+            </div>
+
+            <section class="workspace-panel">
+                <div class="section-heading">
+                    <div>
+                        <h2>New Feeding Schedule</h2>
+                        <p class="muted">
+                            Each schedule assigns a verified active feeder to
+                            carry the daily feeding plan.
+                        </p>
+                    </div>
+                </div>
+
+                <div class="schedule-create-form">
+                    <div class="form-group">
+                        <label for="scheduleDeviceId">Feeder</label>
+                        <select id="scheduleDeviceId" class="input-field">
+                            <option value="">Choose an active feeder…</option>
+                        </select>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="schedulePetId">Pet (hidden)</label>
+                        <input type="hidden" id="schedulePetId" value="">
+                    </div>
+
+                    <div class="form-row">
+                        <div class="form-group" style="flex:1">
+                            <label for="scheduleTimeOfDay">Feeding Time (HH:mm)</label>
+                            <input
+                                type="text"
+                                id="scheduleTimeOfDay"
+                                class="input-field"
+                                placeholder="e.g. 23:30"
+                                maxlength="5">
+                        </div>
+
+                        <div class="form-group" style="flex:1">
+                            <label for="scheduleAmountGrams">Amount (g)</label>
+                            <input
+                                type="number"
+                                id="scheduleAmountGrams"
+                                class="input-field"
+                                min="1"
+                                max="5000"
+                                placeholder="e.g. 50">
+                        </div>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="scheduleDaysOfWeek">Days (select all that apply)</label>
+                        <div class="day-checkboxes" id="scheduleDaysOfWeek">
+                            <label class="day-checkbox"><input type="checkbox" value="0"> Sun</label>
+                            <label class="day-checkbox"><input type="checkbox" value="1"> Mon</label>
+                            <label class="day-checkbox"><input type="checkbox" value="2"> Tue</label>
+                            <label class="day-checkbox"><input type="checkbox" value="3"> Wed</label>
+                            <label class="day-checkbox"><input type="checkbox" value="4"> Thu</label>
+                            <label class="day-checkbox"><input type="checkbox" value="5"> Fri</label>
+                            <label class="day-checkbox"><input type="checkbox" value="6"> Sat</label>
+                        </div>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="scheduleTimezone">Time zone</label>
+                        <select id="scheduleTimezone" class="input-field">
+                            <option value="Asia/Manila">Asia/Manila (UTC+8)</option>
+                            <option value="UTC">UTC</option>
+                            <option value="America/New_York">America/New_York (UTC-4/-5)</option>
+                            <option value="Europe/London">Europe/London (UTC+0)</option>
+                        </select>
+                    </div>
+
+                    <div class="form-actions">
+                        <button
+                            type="button"
+                            class="primary"
+                            id="scheduleCreateBtn">
+                            Create Schedule
+                        </button>
+                    </div>
+                </div>
+
+                <div class="section-heading">
+                    <div>
+                        <h2>Existing Schedules</h2>
+                        <p class="muted">
+                            The feeder polls this list every 30 s. Only active
+                            schedules with a valid time and day are used.
+                        </p>
+                    </div>
+                </div>
+
+                <div id="feedingSchedulesHistory" class="feeding-schedules-list" aria-live="polite">
+                    <p class="muted">Open Feeding Schedules to load the list.</p>
+                </div>
+            </section>
+        </section>
+
+        <!-- DEVICE MANAGEMENT -->
         <section
             id="devicesSection"
             data-page="devices"

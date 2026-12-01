@@ -128,7 +128,13 @@ feedingEventSchema.index({
     startedAt: -1
 });
 
-// Find events for a particular schedule.
+// Retrieve a pet's feeding history from newest to oldest.
+feedingEventSchema.index({
+    petId: 1,
+    startedAt: -1
+});
+
+// Retrieve events for a particular schedule.
 feedingEventSchema.index({
     scheduleId: 1,
     startedAt: -1

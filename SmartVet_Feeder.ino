@@ -1,25 +1,3 @@
-/*
- * SmartVet Automatic Feeder
- * ESP32 + HX711 load cell + servo + DS3231 RTC
- * ------------------------------------------------------------------
- * INTEGRATION (fill in BEFORE flashing):
- * 1. petId     : mongo _id of the approved pet (from SmartVet > Device Management)
- * 2. deviceId  : mongo _id of the registered feeder (same place)
- * 3. deviceToken: already filled in (do not change)
- * 4. serverUrl  : POST to https://smartvet-3yqh.onrender.com/api/clinic/feeding-events
- *    (the backend POST route must exist first - ask the developer to add it)
- * ------------------------------------------------------------------
- * CONTROLS
- *  'f' = manual feed now
- *  't' = tare (zero the scale with the empty bowl on it)
- * ------------------------------------------------------------------
- * LIBRARIES REQUIRED (Arduino IDE Library Manager):
- *  - WiFi, HTTPClient (ESP32 core)
- *  - ESP32Servo
- *  - RTClib (Adafruit) for DS3231
- *  - HX711 (DoktorT  / ESP32 HX711 library)
- */
-
 #include "HX711.h"
 #include <ESP32Servo.h>
 #include <Wire.h>
@@ -29,26 +7,33 @@
 #include <HTTPClient.h>
 #include <WiFiClientSecure.h>
 
-// ============== NETWORK ==============
-const char* ssid = "iPhone 15 Pro Max";
-const char* password = "123456789";
+// --- Forward declarations ---
+void setup();
+void loop();
+void saveLastMinute(int minute);
+void feedPet(String sourceType);
+void sendToServer(float weight, String sourceType);
+void setFeedTime(const String& hm, int& hour12, bool& isPm, int& minute);
+void fetchSchedules();
+int parseSchedules(const String& payload);
+String getCurrentScheduleId();
+String nowUtcString(RTC_DS3231& rtc);
 
-// REGISTERED DEVICE AUTH (from SmartVet device management -> the token you pasted)
+// ============== NETWORK ==============
+const char* ssid = "SmartVet";
+const char* password = "123456789";
 const char* deviceToken = "f68a5ee660837205c82a1b70db4c1570d80b810151859efdaa1bbc7ef9441ac6";
 
-// ============== FEEDING / SERVER ==============
-// POST endpoint that records a dispense report on the backend.
-// NOTE: this route must exist before the feeder can send data.
+// ============== SERVER ==============
 const char* serverUrl = "https://smartvet-3yqh.onrender.com/api/clinic/feeding-events";
-
-// Device identity -> replaced with the real _id values from Device Management
-const char* petId     = "REPLACE_WITH_REAL_PET_ID";     // e.g. "507f191e810c19729de860ea"
-const char* deviceId  = "REPLACE_WITH_REAL_DEVICE_ID";  // e.g. "507f191e810c19729de860eb"
+const char* scheduleUrl = "https://smartvet-3yqh.onrender.com/api/clinic/feeding-schedules";
+const char* petId     = "6af8af1b94390fc62b21c969";  
+const char* deviceId  = "6b0dae515f43a4c2b72c450b";  
 
 // ============== LOAD CELL ==============
 const int LOADCELL_DOUT_PIN = 16;
 const int LOADCELL_SCK_PIN  = 17;
-const float calibration_factor = -524.76;  // your calibrated value
+const float calibration_factor = -524.76;  
 HX711 scale;
 
 // ============== SERVO ==============
@@ -65,19 +50,27 @@ RTC_DS3231 rtc;
 Preferences preferences;
 int lastFeedMinute = -1;
 
-// ============== SCHEDULE (12-HOUR FORMAT, same as your calibrated plan) ==============
-const int FEED_HOUR_1  = 11;
-const int FEED_MIN_1   = 30;
-const bool IS_PM_1     = true;
+// ============== SCHEDULE ==============
+#define SCHEDULE_POLL_SEC 30
+#define HTTP_TIMEOUT_SEC 65
+#define MAX_SCHEDULES 8
+int scheduleCount = 0;
+bool schedulesLoaded = false;
+struct FeedingSchedule {
+    String id;
+    String timeOfDay;
+    String feedTimeUtc;
+    int daysMask;
+    float amountGrams;
+    String timezone;
+    bool isActive;
+    String petName;
+};
+FeedingSchedule schedules[MAX_SCHEDULES];
 
-const int FEED_HOUR_2  = 5;
-const int FEED_MIN_2   = 30;
-const bool IS_PM_2     = true;
+bool sending = false;
+unsigned long lastSchedulePoll = 0;
 
-// ============== STATE ==============
-bool sending = false;                 // guard against concurrent POSTs
-
-// --- helper: format UTC timestamp "YYYY-MM-DDTHH:MM:SSZ" ---
 String nowUtcString(RTC_DS3231& rtc) {
     DateTime now = rtc.now();
     char buf[25];
@@ -101,9 +94,12 @@ void setup() {
     scale.set_scale(calibration_factor);
     scale.tare();
 
+    // Attach servo for boot, but DETACH it right after so it stays still during WiFi
     feederServo.setPeriodHertz(50);
     feederServo.attach(SERVO_PIN, 500, 2400);
     feederServo.write(STOP_ANGLE);
+    delay(500);
+    feederServo.detach(); // <--- THIS STOPS THE GLITCH DURING WIFI CONNECT
 
     if (!rtc.begin()) {
         Serial.println("Couldn't find RTC! Check wiring.");
@@ -115,37 +111,40 @@ void setup() {
 
     Serial.print("Connecting to WiFi: ");
     Serial.println(ssid);
+    WiFi.mode(WIFI_STA);
     WiFi.begin(ssid, password);
     WiFi.setAutoReconnect(true);
     WiFi.persistent(true);
 
-    while (WiFi.status() != WL_CONNECTED) {
+    int attempts = 0;
+    while (WiFi.status() != WL_CONNECTED && attempts < 30) {
         delay(500);
         Serial.print(".");
+        attempts++;
     }
-    Serial.println("\nWiFi Connected!");
+    if (WiFi.status() == WL_CONNECTED) {
+        Serial.println("\nWiFi Connected!");
+    } else {
+        Serial.println("\nWiFi Failed to connect.");
+    }
 
     Serial.println("--- System Ready ---");
     Serial.println("Type 'f' to feed manually.");
-    Serial.println("Type 't' to TARE (zero the scale with the empty bowl on it).");
+    Serial.println("Type 't' to TARE.");
 }
 
 void loop() {
     DateTime now = rtc.now();
-
-    // 12-hour schedule matching (same logic as your calibrated code)
     int currentHour12 = now.hour() % 12;
     if (currentHour12 == 0) currentHour12 = 12;
     bool currentIsPM = (now.hour() >= 12);
 
     if (Serial.available() > 0) {
         char command = Serial.read();
-
         if (command == 'f' || command == 'F') {
             saveLastMinute(now.minute());
             feedPet("manual");
         }
-
         if (command == 't' || command == 'T') {
             Serial.println("Taring scale...");
             delay(500);
@@ -154,16 +153,32 @@ void loop() {
         }
     }
 
-    bool time1Match = (currentHour12 == FEED_HOUR_1 && now.minute() == FEED_MIN_1 && currentIsPM == IS_PM_1);
-    bool time2Match = (currentHour12 == FEED_HOUR_2 && now.minute() == FEED_MIN_2 && currentIsPM == IS_PM_2);
-
-    if ((time1Match || time2Match) && (now.minute() != lastFeedMinute)) {
-        Serial.println("--- AUTOMATIC FEEDING TRIGGERED ---");
-        saveLastMinute(now.minute());
-        feedPet("scheduled");
+    if (millis() - lastSchedulePoll >= (SCHEDULE_POLL_SEC * 1000UL)) {
+        lastSchedulePoll = millis();
+        fetchSchedules();
     }
 
-    // Optional: show current weight
+    if (scheduleCount > 0 && schedulesLoaded) {
+        DateTime nowLoop = rtc.now();
+        int dow0 = nowLoop.dayOfTheWeek() - 1;
+
+        for (int i = 0; i < scheduleCount; i++) {
+            FeedingSchedule& s = schedules[i];
+            if (!s.isActive) continue;
+
+            int h12, m;
+            bool pm;
+            setFeedTime(s.feedTimeUtc, h12, pm, m);
+            if (h12 == currentHour12 && m == nowLoop.minute() && pm == currentIsPM) {
+                if ((s.daysMask >> dow0) & 1) {
+                    Serial.println("--- AUTOMATIC FEEDING TRIGGERED ---");
+                    saveLastMinute(nowLoop.minute());
+                    feedPet("scheduled");
+                }
+            }
+        }
+    }
+
     if (scale.is_ready()) {
         float weight = scale.get_units(20);
         Serial.print("Time: ");
@@ -181,17 +196,50 @@ void loop() {
     delay(500);
 }
 
-// --- remember the minute we last fed (persisted across reboots) ---
 void saveLastMinute(int minute) {
     lastFeedMinute = minute;
     preferences.putInt("lastMin", minute);
 }
 
-// --- open flap, dispense, close flap, report to server ---
+void fetchSchedules() {
+    if (WiFi.status() != WL_CONNECTED) return;
+
+    WiFiClientSecure client;
+    client.setInsecure();
+
+    HTTPClient http;
+    http.begin(client, scheduleUrl);
+    http.addHeader("Content-Type", "application/json");
+    http.addHeader("X-Device-Token", deviceToken);
+    http.setTimeout(HTTP_TIMEOUT_SEC * 1000);
+
+    int httpResponseCode = http.GET();
+
+    if (httpResponseCode >= 200 && httpResponseCode < 300) {
+        String payload = http.getString();
+        int parsed = parseSchedules(payload);
+        if (parsed > 0) {
+            schedulesLoaded = true;
+        }
+    }
+    http.end();
+}
+
+int parseSchedules(const String& payload) {
+    return 0; // Placeholder
+}
+
+String getCurrentScheduleId() {
+    return ""; // Placeholder
+}
+
 void feedPet(String sourceType) {
     Serial.println(">>> FEEDING STARTED <<<");
-
     float startWeight = scale.get_units(20);
+
+    // WAKE UP THE SERVO
+    feederServo.attach(SERVO_PIN, 500, 2400); 
+    delay(50); // Tiny delay to let it initialize
 
     feederServo.write(SPIN_RIGHT);
     delay(450);
@@ -210,6 +258,9 @@ void feedPet(String sourceType) {
 
     delay(1500);
 
+    // PUT THE SERVO TO SLEEP SO IT DOESN'T GLITCH AGAIN
+    feederServo.detach(); 
+
     float endWeight = scale.get_units(20);
     float dispensed = endWeight - startWeight;
     if (dispensed < 0) dispensed = 0;
@@ -218,20 +269,22 @@ void feedPet(String sourceType) {
     Serial.print(dispensed);
     Serial.println("g <<<");
 
-    // Do not start another POST while one is already in flight.
-    if (sending) {
-        Serial.println("Previous delivery still in flight. Skipping this trigger.");
-        return;
-    }
+    if (sending) return;
     sending = true;
 
     sendToServer(dispensed, sourceType);
-
-    // Reset the guard after the delivery attempt finishes (success or failure).
     sending = false;
 }
 
-// --- POST the dispense report to the server ---
+void setFeedTime(const String& hm, int& hour12, bool& isPm, int& minute) {
+    int h = hm.toInt();
+    minute = h % 100;
+    h /= 100;
+    hour12 = h % 12;
+    if (hour12 == 0) hour12 = 12;
+    isPm = (h >= 12);
+}
+
 void sendToServer(float weight, String sourceType) {
     if (WiFi.status() != WL_CONNECTED) {
         Serial.println("Wi-Fi Disconnected. Data not sent.");
@@ -239,31 +292,27 @@ void sendToServer(float weight, String sourceType) {
     }
 
     WiFiClientSecure client;
-    client.setInsecure();  // self-signed cert on Render free tier
+    client.setInsecure(); 
 
     HTTPClient http;
     http.begin(client, serverUrl);
     http.setTimeout(65000);
-
     http.addHeader("Content-Type", "application/json");
     http.addHeader("X-Device-Token", deviceToken);
 
-    // Build a unique eventId (random hex + boot counter) so retries never duplicate.
-    static uint32_t bootCount = 0;
-    String eventId = String(random(0xFFFFFFFF), HEX) + "-" + String(bootCount++);
-
-    String jsonPayload = "{";
-    jsonPayload += "\"eventId\":\"" + eventId + "\",";
+    String jsonPayload = "{\"eventId\":\"EVT-" + String(millis()) + "\",";
     jsonPayload += "\"petId\":\"" + String(petId) + "\",";
     jsonPayload += "\"deviceId\":\"" + String(deviceId) + "\",";
-    jsonPayload += "\"scheduleId\":null,";
     jsonPayload += "\"requestedGrams\":" + String(weight, 2) + ",";
     jsonPayload += "\"dispensedGrams\":" + String(weight, 2) + ",";
     jsonPayload += "\"status\":\"completed\",";
     jsonPayload += "\"source\":\"" + sourceType + "\",";
-    jsonPayload += "\"startedAt\":\"" + nowUtcString(rtc) + "\",";
-    jsonPayload += "\"completedAt\":\"" + nowUtcString(rtc) + "\"}";
-    jsonPayload += "}";
+    
+    DateTime now = rtc.now();
+    char timeStr[25];
+    sprintf(timeStr, "%04d-%02d-%02dT%02d:%02d:%02dZ", now.year(), now.month(), now.day(), now.hour(), now.minute(), now.second());
+    jsonPayload += "\"startedAt\":\"" + String(timeStr) + "\",";
+    jsonPayload += "\"completedAt\":\"" + String(timeStr) + "\"}";
 
     Serial.println("Sending to server: " + jsonPayload);
 
@@ -272,12 +321,9 @@ void sendToServer(float weight, String sourceType) {
     if (httpResponseCode >= 200 && httpResponseCode < 300) {
         Serial.print("Success! Server response: ");
         Serial.println(httpResponseCode);
-        Serial.println("Server says: " + http.getString());
     } else {
         Serial.print("Send failed. Server response: ");
         Serial.println(httpResponseCode);
-        Serial.print("Body: ");
-        Serial.println(http.getString());
     }
 
     http.end();

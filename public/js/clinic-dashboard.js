@@ -164,6 +164,7 @@ const views = {
     pending: document.getElementById('pendingSection'),
     vaccinations: document.getElementById('vaccinationSection'),
     feedingEvents: document.getElementById('feedingEventsSection'),
+    feedingSchedules: document.getElementById('feedingSchedulesSection'),
     qrScanner: document.getElementById('qrScannerSection'),
     devices: document.getElementById('devicesSection'),
     reports: document.getElementById('reportsSection'),
@@ -394,6 +395,9 @@ function switchView(viewName) {
     loadFeedingEvents();
 }
 
+    if (viewName === 'feedingSchedules') {
+    loadFeedingSchedules();
+}
 
 if (viewName === 'devices') {
     populateDevicePetOptions();
@@ -3951,6 +3955,10 @@ if (deviceRegistryTypeFilter) {
     deviceRegistryTypeFilter.addEventListener('change', loadDeviceRegistry);
 }
 
+if (deviceRegistryTypeFilter) {
+    deviceRegistryTypeFilter.addEventListener('change', loadDeviceRegistry);
+}
+
 if (refreshAuditLogsButton) {
     refreshAuditLogsButton.addEventListener('click', loadAuditLogs);
 }
@@ -3969,6 +3977,170 @@ if (applyAuditFiltersButton) {
     document.querySelectorAll('[data-administrator-only]').forEach((node) => {
         node.hidden = true;
     });
+})();
+
+/* ==========================================================================
+   FEEDING SCHEDULES
+   ========================================================================== */
+
+// Populate the active feeder dropdown (pet selection removed: feeds are
+// assigned globally to a clinic; the schedule is tied to the clinic's
+// current context via a hidden petId field).
+async function populateScheduleOptions() {
+    const deviceSelect = document.getElementById('scheduleDeviceId');
+    const petIdInput = document.getElementById('schedulePetId');
+    deviceSelect.replaceChildren();
+    const placeholder = document.createElement('option');
+    placeholder.value = '';
+    placeholder.textContent = 'Choose an active feeder…';
+    deviceSelect.appendChild(placeholder);
+
+    const data = await fetch('/api/clinic/devices', {
+        headers: { 'Authorization': 'Bearer ' + getToken(), 'Content-Type': 'application/json' }
+    });
+    let list = [];
+    try {
+        list = Array.isArray((await data.json()).devices) ? (await data.json()).devices : [];
+    } catch {
+        list = [];
+    }
+    for (const dev of list) {
+        if (dev.deviceType === 'feeder' && dev.status === 'active') {
+            deviceSelect.appendChild(new Option(dev.deviceCode + ' (' + dev.status + ')', dev._id));
+        }
+    }
+}
+
+// Load existing feeding schedules and render the list.
+async function loadFeedingSchedules() {
+    const container = document.getElementById('feedingSchedulesHistory');
+    const statusFilter = document.getElementById('feedingStatusFilter');
+    container.replaceChildren();
+    container.setAttribute('aria-busy', 'true');
+    addText(container, 'p', 'Loading feeding schedules…', 'muted');
+
+    try {
+        const data = await apiRequest('/api/clinic/feeding-schedules');
+        const schedules = Array.isArray(data.schedules) ? data.schedules : [];
+
+        if (!schedules.length) {
+            addText(container, 'p', 'No feeding schedules yet. Create one above.', 'muted');
+            return;
+        }
+
+        addText(container, 'p', `${schedules.length} schedule(s) found.`, 'muted');
+
+        const list = document.createElement('div');
+        list.className = 'feeding-schedules-list';
+
+        schedules.forEach((s) => {
+            const card = document.createElement('article');
+            card.className = 'schedule-card';
+
+            const main = document.createElement('div');
+            main.className = 'schedule-main';
+
+            const pet = s.pet && s.pet.name ? s.pet.name : 'Unknown pet';
+            const feeder = s.feeder && s.feeder.deviceCode ? s.feeder.deviceCode : 'Unknown feeder';
+            const days = Array.isArray(s.daysOfWeek) ? s.daysOfWeek.map((d) => ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][d] || String(d)).join(', ') : '';
+
+            const timeEl = document.createElement('div');
+            timeEl.className = 'schedule-time';
+            timeEl.textContent = s.feedTimeUtc || s.timeOfDay || '—';
+
+            const meta = document.createElement('div');
+            meta.className = 'schedule-meta';
+            meta.textContent = `Pet: ${pet} · Feeder: ${feeder} · ${days} · ${s.amountGrams}g`;
+
+            main.appendChild(timeEl);
+            main.appendChild(meta);
+
+            const daysEl = document.createElement('div');
+            daysEl.className = 'schedule-days';
+            const dayNames = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+            (Array.isArray(s.daysOfWeek) ? s.daysOfWeek : []).forEach((d) => {
+                const span = document.createElement('span');
+                span.textContent = dayNames[d] || String(d);
+                span.title = 'Day ' + d;
+                daysEl.appendChild(span);
+            });
+
+            const actions = document.createElement('div');
+            actions.className = 'schedule-actions';
+            const viewBtn = document.createElement('button');
+            viewBtn.className = 'secondary';
+            viewBtn.textContent = 'View';
+            const removeBtn = document.createElement('button');
+            removeBtn.className = 'danger';
+            removeBtn.textContent = 'Remove';
+            actions.appendChild(viewBtn);
+            actions.appendChild(removeBtn);
+
+            card.appendChild(main);
+            card.appendChild(daysEl);
+            card.appendChild(actions);
+            list.appendChild(card);
+        });
+
+        container.replaceChildren(list);
+    } catch (err) {
+        addText(container, 'p', 'Failed to load feeding schedules: ' + (err.message || 'Unknown error'), 'error');
+    } finally {
+        container.removeAttribute('aria-busy');
+    }
+}
+
+// Create a new feeding schedule on the backend.
+async function createFeedingSchedule() {
+    const petId = document.getElementById('schedulePetId').value;
+    const deviceId = document.getElementById('scheduleDeviceId').value;
+    const timeOfDay = document.getElementById('scheduleTimeOfDay').value.trim();
+    const amountGrams = parseFloat(document.getElementById('scheduleAmountGrams').value);
+    const days = Array.from(document.querySelectorAll('#scheduleDaysOfWeek input:checked')).map((cb) => Number(cb.value));
+    const timezone = document.getElementById('scheduleTimezone').value;
+
+    if (!petId || !deviceId || !timeOfDay || !amountGrams || days.length === 0) {
+        showMessage(document.getElementById('feedingSchedulesHistory'), 'Please complete all fields.', 'error');
+        return;
+    }
+
+    if (!/^[0-9]{2}:[0-9]{2}$/.test(timeOfDay)) {
+        showMessage(document.getElementById('feedingSchedulesHistory'), 'Time must be HH:mm (24-hour).', 'error');
+        return;
+    }
+
+    const payload = {
+        petId,
+        deviceId,
+        timeOfDay,
+        daysOfWeek: days,
+        amountGrams,
+        timezone
+    };
+
+    const container = document.getElementById('feedingSchedulesHistory');
+    addText(container, 'p', 'Creating schedule…', 'muted');
+    try {
+        const data = await apiRequest('/api/clinic/feeding-schedules', {
+            method: 'POST',
+            body: payload
+        });
+        loadFeedingSchedules();
+        const petName = petId ? 'pet #' + petId : 'unknown pet';
+        showMessage(container, `Schedule created for ${petName} at ${timeOfDay} (${data.schedule?.feedTimeUtc || data.schedule?.timeOfDay}).`, 'success');
+        // Also refresh the device/feeder options to pick up any updates.
+        populateScheduleOptions();
+    } catch (err) {
+        showMessage(container, 'Failed to create schedule: ' + (err.message || 'Unknown error'), 'error');
+    }
+}
+
+// Wire the schedule form submit button.
+(function () {
+    const createBtn = document.getElementById('scheduleCreateBtn');
+    if (createBtn) {
+        createBtn.addEventListener('click', createFeedingSchedule);
+    }
 })();
 
 switchView('overview');

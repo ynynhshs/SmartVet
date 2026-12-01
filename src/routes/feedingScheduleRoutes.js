@@ -43,41 +43,76 @@ function validateRequest(req, res) {
 }
 
 /**
- * Shape a FeedingSchedule document for responses, resolving populated pet and
- * feeder plus the cross-collection `createdBy` actor.
- */
-function serializeSchedule(schedule) {
-    const pet = schedule.petId;
-    const feeder = schedule.deviceId;
-    const creator = schedule.createdBy;
+ /** Approximate UTC offset (minutes) for common timezones. */
+ const TIMEZONE_OFFSETS = {
+     'UTC': 0,
+     'Asia/Manila': 480,
+     'Asia/Tokyo': 540,
+     'Asia/Singapore': 480,
+     'Asia/Kuala_Lumpur': 480,
+     'Asia/Dubai': 240,
+     'America/New_York': -240,
+     'America/Chicago': -300,
+     'America/Los_Angeles': -420,
+     'America/Toronto': -240,
+     'America/Mexico_City': -360,
+     'Europe/London': 0,
+     'Europe/Paris': 60,
+     'Europe/Berlin': 60,
+     'Europe/Rome': 60,
+     'Australia/Sydney': 600,
+     'Australia/Melbourne': 600,
+     'Pacific/Auckland': 720
+ };
 
-    return {
-        id: schedule._id.toString(),
-        pet: pet && pet._id ? {
-            id: pet._id.toString(),
-            name: pet.name,
-            petCode: pet.petCode,
-            species: pet.species
-        } : null,
-        feeder: feeder && feeder._id ? {
-            id: feeder._id.toString(),
-            deviceCode: feeder.deviceCode,
-            deviceType: feeder.deviceType,
-            status: feeder.status
-        } : null,
-        timeOfDay: schedule.timeOfDay,
-        daysOfWeek: schedule.daysOfWeek,
-        amountGrams: schedule.amountGrams,
-        timezone: schedule.timezone,
-        isActive: schedule.isActive,
-        createdBy: creator && creator._id ? {
-            id: creator._id.toString(),
-            fullName: creator.fullName
-        } : null,
-        createdAt: schedule.createdAt,
-        updatedAt: schedule.updatedAt
-    };
-}
+ /** Convert a wall-clock time (HH:mm in the given timezone) to UTC (HH:mm). */
+ function computeFeedTimeUtc(timeOfDay, timezone) {
+     const [h, m] = timeOfDay.split(':').map(Number);
+     let totalMinutes = h * 60 + m;
+     const offsetMinutes = TIMEZONE_OFFSETS[timezone] || 0;
+     let utcMinutes = totalMinutes - offsetMinutes;
+     // Normalise to 0-1439 (handles negative times across midnight)
+     utcMinutes = ((utcMinutes % 1440) + 1440) % 1440;
+     return String(Math.floor(utcMinutes / 60)).padStart(2, '0') + ':' +
+         String(utcMinutes % 60).padStart(2, '0');
+ }
+
+ /** Shape a FeedingSchedule document for responses, resolving populated pet and
+  *  feeder plus the cross-collection `createdBy` actor. Includes `feedTimeUtc`
+  *  so the ESP32 feeder can compare UTC clock time against each schedule. */
+ function serializeSchedule(schedule) {
+     const pet = schedule.petId;
+     const feeder = schedule.deviceId;
+     const creator = schedule.createdBy;
+
+     return {
+         id: schedule._id.toString(),
+         pet: pet && pet._id ? {
+             id: pet._id.toString(),
+             name: pet.name,
+             petCode: pet.petCode,
+             species: pet.species
+         } : null,
+         feeder: feeder && feeder._id ? {
+             id: feeder._id.toString(),
+             deviceCode: feeder.deviceCode,
+             deviceType: feeder.deviceType,
+             status: feeder.status
+         } : null,
+         timeOfDay: schedule.timeOfDay,
+         feedTimeUtc: computeFeedTimeUtc(schedule.timeOfDay, schedule.timezone),
+         daysOfWeek: schedule.daysOfWeek,
+         amountGrams: schedule.amountGrams,
+         timezone: schedule.timezone,
+         isActive: schedule.isActive,
+         createdBy: creator && creator._id ? {
+             id: creator._id.toString(),
+             fullName: creator.fullName
+         } : null,
+         createdAt: schedule.createdAt,
+         updatedAt: schedule.updatedAt
+     };
+ }
 
 // GET /api/clinic/feeding-schedules
 // List the latest feeding schedules.
