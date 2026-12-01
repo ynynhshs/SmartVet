@@ -696,6 +696,158 @@ router.get('/pets/pending', async (req, res, next) => {
     }
 });
 
+// Pending Approvals Queue for the clinic dashboard.
+/**
+ * List pets awaiting registration review (`pending` or `needs_verification`),
+ * most recently registered first, with owner details and photo availability.
+ */
+router.get('/pending-approvals', async (req, res, next) => {
+    try {
+        const pets = await Pet.find({
+            registrationStatus: {
+                $in: ['pending', 'needs_verification']
+            }
+        })
+            .select('ownerUserId name species breed sex dateOfBirth color photoFilename photoContentType registrationStatus createdAt')
+            .populate('ownerUserId', 'fullName email phone')
+            .sort({ createdAt: -1 })
+            .lean();
+
+        return res.status(200).json({
+            success: true,
+            count: pets.length,
+            pets: pets.map((pet) => ({
+                id: pet._id.toString(),
+                name: pet.name,
+                species: pet.species,
+                breed: pet.breed || '',
+                sex: pet.sex || 'unknown',
+                dateOfBirth: pet.dateOfBirth || null,
+                color: pet.color || '',
+                registrationStatus: pet.registrationStatus,
+                submittedAt: pet.createdAt,
+                hasPhoto: Boolean(pet.photoFilename && pet.photoContentType),
+                owner: pet.ownerUserId
+                    ? {
+                        id: pet.ownerUserId._id.toString(),
+                        fullName: pet.ownerUserId.fullName || 'Not available',
+                        email: pet.ownerUserId.email || '',
+                        phone: pet.ownerUserId.phone || ''
+                    }
+                    : null
+            }))
+        });
+    } catch (error) {
+        return next(error);
+    }
+});
+
+// Recent Patient History feed for the clinic dashboard.
+/**
+ * Merge the newest clinic events (pet registrations, registration approvals,
+ * administered vaccinations), newest first, returning at most `limit` entries.
+ */
+router.get('/recent-patient-history', async (req, res, next) => {
+    try {
+        const requestedLimit = Number.parseInt(req.query.limit, 10);
+        const limit = Number.isInteger(requestedLimit)
+            ? Math.min(Math.max(requestedLimit, 1), 25)
+            : 10;
+
+        const [recentlyRegistered, recentlyApproved, recentVaccinations] =
+            await Promise.all([
+                Pet.find({})
+                    .select('name createdAt')
+                    .sort({ createdAt: -1 })
+                    .limit(limit)
+                    .lean(),
+
+                Pet.find({
+                    registrationStatus: 'approved',
+                    verifiedAt: { $ne: null }
+                })
+                    .select('name verifiedAt')
+                    .sort({ verifiedAt: -1 })
+                    .limit(limit)
+                    .lean(),
+
+                VaccinationRecord.find({})
+                    .sort({ createdAt: -1 })
+                    .limit(limit)
+                    .lean()
+            ]);
+
+        // Resolve pet names for vaccination entries.
+        const vaccinationPetIds = [
+            ...new Set(
+                recentVaccinations.map((record) => record.petId.toString())
+            )
+        ];
+
+        const vaccinationPets = vaccinationPetIds.length
+            ? await Pet.find({ _id: { $in: vaccinationPetIds } })
+                .select('name')
+                .lean()
+            : [];
+
+        const petNameById = new Map(
+            vaccinationPets.map((pet) => [pet._id.toString(), pet.name])
+        );
+
+        const events = [];
+
+        for (const pet of recentlyRegistered) {
+            events.push({
+                id: `registration-${pet._id.toString()}`,
+                type: 'registration',
+                petId: pet._id.toString(),
+                petName: pet.name,
+                title: `Registered ${pet.name}`,
+                timestamp: pet.createdAt
+            });
+        }
+
+        for (const pet of recentlyApproved) {
+            events.push({
+                id: `approval-${pet._id.toString()}`,
+                type: 'approval',
+                petId: pet._id.toString(),
+                petName: pet.name,
+                title: `Approved registration for ${pet.name}`,
+                timestamp: pet.verifiedAt
+            });
+        }
+
+        for (const record of recentVaccinations) {
+            const petName =
+                petNameById.get(record.petId.toString()) || 'Unknown pet';
+
+            events.push({
+                id: `vaccination-${record._id.toString()}`,
+                type: 'vaccination',
+                petId: record.petId.toString(),
+                petName,
+                title: `Administered ${record.vaccineName} to ${petName}`,
+                timestamp: record.createdAt
+            });
+        }
+
+        events.sort(
+            (a, b) => new Date(b.timestamp) - new Date(a.timestamp)
+        );
+
+        const trimmed = events.slice(0, limit);
+
+        return res.status(200).json({
+            success: true,
+            count: trimmed.length,
+            events: trimmed
+        });
+    } catch (error) {
+        return next(error);
+    }
+});
+
 // 2. Approve a pending registration and assign an official Pet ID.
 /**
  * Approve a pending registration: generate a unique Pet ID (retrying on

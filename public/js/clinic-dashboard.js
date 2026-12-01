@@ -13,6 +13,11 @@ const registeredPetsCount = document.getElementById('registeredPetsCount');
 const overdueVaccineCount = document.getElementById('overdueVaccineCount');
 const dueSoonVaccineCount = document.getElementById('dueSoonVaccineCount');
 
+// Dashboard pending approvals queue and recent patient history feed.
+const pendingApprovalsList = document.getElementById('pendingApprovalsList');
+const recentPatientHistory = document.getElementById('recentPatientHistory');
+const pendingPetDetailsDialog = document.getElementById('pendingPetDetailsDialog');
+
 // Overall vaccination status donut elements.
 const vaccinationStatusDonut = document.getElementById('vaccinationStatusDonut');
 const vaccinationStatusTotal = document.getElementById('vaccinationStatusTotal');
@@ -644,6 +649,337 @@ async function loadDashboardOverview() {
     } catch (error) {
         console.error('Unable to load clinic dashboard overview:', error);
     }
+
+    // Populate the dashboard pending queue and recent activity feed.
+    await Promise.all([
+        loadPendingApprovalsQueue(),
+        loadRecentPatientHistory()
+    ]);
+}
+
+/* Pending Approvals Queue (dashboard) */
+
+/**
+ * Fetches pets awaiting registration review and renders a scrollable queue:
+ * pet photo, pet name, owner name, date submitted, with quick Approve and
+ * View Details actions.
+ */
+async function loadPendingApprovalsQueue() {
+    if (!dashboardReady || !pendingApprovalsList) return;
+
+    try {
+        const data = await apiRequest('/api/clinic/pending-approvals');
+        const pets = Array.isArray(data.pets) ? data.pets : [];
+
+        pendingApprovalsList.replaceChildren();
+
+        if (pets.length === 0) {
+            const empty = document.createElement('p');
+            empty.className = 'muted';
+            empty.textContent = 'No pending approvals right now.';
+            pendingApprovalsList.appendChild(empty);
+            return;
+        }
+
+        const fragment = document.createDocumentFragment();
+
+        pets.forEach((pet) => {
+            fragment.appendChild(createApprovalQueueCard(pet));
+        });
+
+        pendingApprovalsList.appendChild(fragment);
+    } catch (error) {
+        pendingApprovalsList.replaceChildren();
+        const message = document.createElement('p');
+        message.className = 'muted';
+        message.textContent = 'Unable to load pending approvals.';
+        pendingApprovalsList.appendChild(message);
+        console.error('Unable to load pending approvals queue:', error);
+    }
+}
+
+/** Builds one pending-approvals queue card and returns it. */
+function createApprovalQueueCard(pet) {
+    const card = document.createElement('article');
+    card.className = 'pet-card approval-queue-card';
+    card.dataset.petId = pet.id;
+
+    // Pet photo (loaded through the protected clinic endpoint).
+    if (pet.hasPhoto) {
+        const photo = document.createElement('img');
+        photo.className = 'pet-photo approval-pet-photo';
+        photo.alt = `${pet.name || 'Pet'} photo`;
+        photo.loading = 'lazy';
+        photo.width = 56;
+        photo.height = 56;
+        loadApprovalPetPhoto(pet.id, photo);
+        card.appendChild(photo);
+    } else {
+        const placeholder = document.createElement('div');
+        placeholder.className =
+            'pet-photo-unavailable approval-pet-photo-placeholder';
+        placeholder.setAttribute('aria-hidden', 'true');
+        placeholder.textContent = 'No photo';
+        card.appendChild(placeholder);
+    }
+
+    const details = document.createElement('div');
+    details.className = 'pet-details';
+
+    const name = document.createElement('p');
+    name.className = 'pet-name';
+    name.textContent = pet.name || 'Unnamed pet';
+    details.appendChild(name);
+
+    const ownerName = pet.owner && pet.owner.fullName
+        ? pet.owner.fullName
+        : 'Not available';
+
+    const meta = document.createElement('p');
+    meta.className = 'pet-meta';
+    meta.textContent =
+        `Owner: ${ownerName} · Submitted: ${formatDate(pet.submittedAt)}`;
+    details.appendChild(meta);
+
+    const speciesLine = document.createElement('p');
+    speciesLine.className = 'pet-meta';
+    speciesLine.textContent =
+        `${pet.species || 'Unknown species'}${pet.breed ? ` · ${pet.breed}` : ''}`;
+    details.appendChild(speciesLine);
+
+    const status = document.createElement('span');
+    status.className = 'pet-status approval-status';
+    status.textContent = pet.registrationStatus === 'needs_verification'
+        ? 'Needs verification'
+        : 'Pending review';
+    status.dataset.status = pet.registrationStatus || 'pending';
+    details.appendChild(status);
+
+    card.appendChild(details);
+
+    const actions = document.createElement('div');
+    actions.className = 'pet-actions approval-actions';
+
+    // Green Approve: accept the registration right from the dashboard.
+    // Only registrations still `pending` can be approved by the API.
+    if (pet.registrationStatus === 'pending') {
+        const approveButton = createButton(
+            'Approve',
+            'primary approval-approve',
+            () => approvePendingRegistration(pet, approveButton, card)
+        );
+        approveButton.classList.add('approval-approve');
+        actions.appendChild(approveButton);
+    }
+
+    // Red View Details: inspect the full registration.
+    actions.appendChild(
+        createButton('View Details', 'danger', () => openPendingPetDetails(pet))
+    );
+
+    // Quick Review: jump to the full Registration Review workspace.
+    actions.appendChild(
+        createButton('Review', 'secondary', () => switchView('pending'))
+    );
+
+    card.appendChild(actions);
+    return card;
+}
+
+/** Loads a pet photo with the session token; returns true on success, false on failure. */
+async function loadApprovalPetPhoto(petId, imageElement) {
+    try {
+        const response = await fetch(
+            `/api/clinic/pets/${encodeURIComponent(petId)}/photo`,
+            {
+                headers: {
+                    Accept: 'image/jpeg, image/png, image/webp',
+                    Authorization: `Bearer ${getToken()}`
+                }
+            }
+        );
+
+        if (!response.ok) throw new Error('Photo unavailable');
+
+        const blob = await response.blob();
+        imageElement.src = URL.createObjectURL(blob);
+        return true;
+    } catch {
+        imageElement.removeAttribute('src');
+        return false;
+    }
+}
+
+/** Confirms, then approves a pending registration; refreshes dashboard queues. */
+async function approvePendingRegistration(pet, button, card) {
+    const petName = pet.name || 'this pet';
+
+    const confirmed = window.confirm(
+        `Approve ${petName}'s registration? This will generate an official Pet ID and QR code.`
+    );
+
+    if (!confirmed) return;
+
+    const cardButtons = card.querySelectorAll('button');
+    cardButtons.forEach((b) => { b.disabled = true; });
+    button.textContent = 'Approving...';
+
+    try {
+        await apiRequest(
+            `/api/clinic/pets/${encodeURIComponent(pet.id)}/approve`,
+            {
+                method: 'PATCH',
+                body: JSON.stringify({ notes: '' })
+            }
+        );
+
+        // Refresh the queue, counts, history, and registration lists.
+        await Promise.all([
+            loadPendingApprovalsQueue(),
+            loadRecentPatientHistory(),
+            loadDashboardOverview(),
+            loadPendingPets(),
+            loadApprovedPets()
+        ]);
+    } catch (error) {
+        cardButtons.forEach((b) => { b.disabled = false; });
+        button.textContent = 'Approve';
+        window.alert(error.message || 'Unable to approve this registration.');
+    }
+}
+
+/** Opens a dialog with full registration details for a queued pet. */
+async function openPendingPetDetails(pet) {
+    if (!pendingPetDetailsDialog) return;
+
+    const setText = (id, value) => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = value || 'Not provided';
+    };
+
+    setText('pendingPetDetailsTitle', pet.name || 'Unnamed pet');
+    setText('pendingPetDetailsOwner', pet.owner?.fullName);
+    setText('pendingPetDetailsOwnerEmail', pet.owner?.email);
+    setText('pendingPetDetailsOwnerPhone', pet.owner?.phone);
+    setText('pendingPetDetailsSpecies', pet.species);
+    setText('pendingPetDetailsBreed', pet.breed);
+    setText('pendingPetDetailsSex', pet.sex);
+    setText('pendingPetDetailsColor', pet.color);
+    setText('pendingPetDetailsDob', pet.dateOfBirth ? formatDate(pet.dateOfBirth) : '');
+    setText('pendingPetDetailsSubmitted', pet.submittedAt ? formatDateTime(pet.submittedAt) : '');
+    setText('pendingPetDetailsStatus', pet.registrationStatus);
+
+    // Pet photo
+    const photo = document.getElementById('pendingPetDetailsPhoto');
+    const photoPlaceholder = document.getElementById('pendingPetDetailsPhotoPlaceholder');
+    if (photo) {
+        photo.hidden = true;
+        photo.removeAttribute('src');
+        let loaded = false;
+        if (pet.hasPhoto) {
+            loaded = await loadApprovalPetPhoto(pet.id, photo);
+            photo.hidden = !loaded;
+        }
+        if (photoPlaceholder) photoPlaceholder.hidden = loaded;
+    }
+
+    if (!pendingPetDetailsDialog.open) {
+        pendingPetDetailsDialog.showModal();
+    }
+}
+
+/* Recent Patient History (dashboard) */
+
+/** Formats a timestamp as a short relative phrase ("Just now", "10 mins ago"). */
+function formatRelativeTime(value) {
+    if (!value) return 'Not recorded';
+
+    const date = new Date(value);
+
+    if (Number.isNaN(date.getTime())) return 'Not available';
+
+    const seconds = Math.round((Date.now() - date.getTime()) / 1000);
+
+    if (seconds < 45) return 'Just now';
+
+    const minutes = Math.round(seconds / 60);
+    if (minutes < 60) return `${minutes} min${minutes === 1 ? '' : 's'} ago`;
+
+    const hours = Math.round(minutes / 60);
+    if (hours < 24) return `${hours} hour${hours === 1 ? '' : 's'} ago`;
+
+    const days = Math.round(hours / 24);
+    if (days < 7) return `${days} day${days === 1 ? '' : 's'} ago`;
+
+    return formatDateTime(date);
+}
+
+/** Fetches and renders the recent patient history feed (last 10 clinic events, newest first). */
+async function loadRecentPatientHistory() {
+    if (!dashboardReady || !recentPatientHistory) return;
+
+    try {
+        const data = await apiRequest('/api/clinic/recent-patient-history?limit=10');
+        const events = Array.isArray(data.events) ? data.events : [];
+
+        recentPatientHistory.replaceChildren();
+
+        if (events.length === 0) {
+            const empty = document.createElement('p');
+            empty.className = 'muted';
+            empty.textContent = 'No recent activity yet.';
+            recentPatientHistory.appendChild(empty);
+            return;
+        }
+
+        const fragment = document.createDocumentFragment();
+
+        events.forEach((event) => {
+            fragment.appendChild(createRecentActivityItem(event));
+        });
+
+        recentPatientHistory.appendChild(fragment);
+    } catch (error) {
+        recentPatientHistory.replaceChildren();
+        const message = document.createElement('p');
+        message.className = 'muted';
+        message.textContent = 'Unable to load recent patient history.';
+        recentPatientHistory.appendChild(message);
+        console.error('Unable to load recent patient history:', error);
+    }
+}
+
+/** Builds one recent-activity feed item and returns it. */
+function createRecentActivityItem(event) {
+    const item = document.createElement('div');
+    item.className = 'activity-item';
+    item.dataset.type = event.type || 'general';
+
+    const icon = document.createElement('div');
+    icon.className = `activity-icon activity-icon-${event.type || 'general'}`;
+    icon.setAttribute('aria-hidden', 'true');
+    icon.textContent =
+        event.type === 'vaccination' ? 'V'
+            : event.type === 'approval' ? 'OK'
+                : event.type === 'registration' ? '+'
+                    : 'i';
+    item.appendChild(icon);
+
+    const body = document.createElement('div');
+    body.className = 'activity-body';
+
+    const time = document.createElement('p');
+    time.className = 'activity-time';
+    time.textContent = formatRelativeTime(event.timestamp);
+    body.appendChild(time);
+
+    const text = document.createElement('p');
+    text.className = 'activity-text';
+    text.textContent = event.title || 'Clinic activity';
+    body.appendChild(text);
+
+    item.appendChild(body);
+    return item;
 }
 
 /* Pending registrations */

@@ -539,6 +539,70 @@
             </section>
         </dialog>
 
+        <!-- Pending Approvals Queue: full registration details -->
+        <dialog id="pendingPetDetailsDialog" class="qr-owner-dialog" aria-labelledby="pendingPetDetailsTitle">
+            <section class="qr-owner-card">
+                <button type="button" class="qr-owner-close" data-close-dialog="pendingPetDetailsDialog" aria-label="Close pet details">×</button>
+
+                <header class="qr-owner-header">
+                    <div class="qr-owner-avatar">
+                        <img id="pendingPetDetailsPhoto" alt="Pet photo" hidden>
+                        <span id="pendingPetDetailsPhotoPlaceholder" class="qr-owner-photo-placeholder" aria-hidden="true">Pet</span>
+                    </div>
+                    <div class="qr-owner-identity">
+                        <p class="qr-owner-eyebrow">PENDING REGISTRATION</p>
+                        <h2 id="pendingPetDetailsTitle">Pet Name</h2>
+                        <p class="qr-owner-subtitle" id="pendingPetDetailsStatus">pending</p>
+                    </div>
+                </header>
+
+                <section class="qr-owner-information" aria-label="Pet registration details">
+                    <div class="qr-owner-details">
+                        <div class="qr-owner-detail">
+                            <span class="qr-detail-label">Owner Name</span>
+                            <span class="qr-detail-value" id="pendingPetDetailsOwner">Not provided</span>
+                        </div>
+                        <div class="qr-owner-detail">
+                            <span class="qr-detail-label">Owner Email</span>
+                            <span class="qr-detail-value" id="pendingPetDetailsOwnerEmail">Not provided</span>
+                        </div>
+                        <div class="qr-owner-detail">
+                            <span class="qr-detail-label">Owner Phone</span>
+                            <span class="qr-detail-value" id="pendingPetDetailsOwnerPhone">Not provided</span>
+                        </div>
+                        <div class="qr-owner-detail">
+                            <span class="qr-detail-label">Date Submitted</span>
+                            <span class="qr-detail-value" id="pendingPetDetailsSubmitted">Not provided</span>
+                        </div>
+                        <div class="qr-owner-detail">
+                            <span class="qr-detail-label">Species</span>
+                            <span class="qr-detail-value" id="pendingPetDetailsSpecies">Not provided</span>
+                        </div>
+                        <div class="qr-owner-detail">
+                            <span class="qr-detail-label">Breed</span>
+                            <span class="qr-detail-value" id="pendingPetDetailsBreed">Not provided</span>
+                        </div>
+                        <div class="qr-owner-detail">
+                            <span class="qr-detail-label">Sex</span>
+                            <span class="qr-detail-value" id="pendingPetDetailsSex">Not provided</span>
+                        </div>
+                        <div class="qr-owner-detail">
+                            <span class="qr-detail-label">Color</span>
+                            <span class="qr-detail-value" id="pendingPetDetailsColor">Not provided</span>
+                        </div>
+                        <div class="qr-owner-detail">
+                            <span class="qr-detail-label">Date of Birth</span>
+                            <span class="qr-detail-value" id="pendingPetDetailsDob">Not provided</span>
+                        </div>
+                    </div>
+                </section>
+
+                <footer class="qr-owner-footer">
+                    <button type="button" class="qr-owner-done-button" data-close-dialog="pendingPetDetailsDialog">Done</button>
+                </footer>
+            </section>
+        </dialog>
+
         <!-- ADD VACCINATION RECORD MODAL -->
         <dialog id="qrVaccinationRecordDialog" class="smartvet-modal">
             <div class="smartvet-modal-header">

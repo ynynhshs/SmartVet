@@ -3309,6 +3309,31 @@ body[data-theme="dark"] .line-point {
     color: var(--clay-heading);
 }
 
+.activity-icon-registration { background: rgba(35, 137, 224, 0.18); }
+.activity-icon-approval { background: rgba(14, 138, 102, 0.18); }
+.activity-icon-vaccination { background: rgba(201, 56, 79, 0.18); }
+.activity-icon-general { background: rgba(255, 255, 255, 0.08); }
+
+/* Red "View Details" action on pending approval cards */
+.pet-card .pet-actions .danger {
+    padding: 8px 16px;
+    border-radius: 10px;
+    font-size: 0.82rem;
+    font-weight: 700;
+    cursor: pointer;
+    border: none;
+    white-space: nowrap;
+    background: var(--clay-red);
+    color: #fff;
+}
+
+.pet-card .pet-actions .danger:hover { filter: brightness(1.08); }
+.pet-card .pet-actions .primary:disabled,
+.pet-card .pet-actions .danger:disabled { opacity: 0.6; cursor: not-allowed; }
+
+.approval-status[data-status="needs_verification"] { color: var(--clay-yellow); }
+.approval-status[data-status="pending"] { color: var(--clay-blue); }
+
 .donut-swatch {
     flex: 0 0 auto;
     width: 15px;
