@@ -4,6 +4,8 @@ const crypto = require('crypto');
 const { body } = require('express-validator');
 
 const FeedingEvent = require('../models/FeedingEvent');
+const Device = require('../models/Device');
+const FeedingSchedule = require('../models/FeedingSchedule');
 const AuditLog = require('../models/AuditLog');
 const { attachActors } = require('../services/actorService');
 
@@ -158,6 +160,14 @@ router.post(
             if (!mongoose.isValidObjectId(body.deviceId)) {
                 return res.status(400).json({ success: false, message: 'A valid deviceId is required.' });
             }
+            // The authenticated device may only report events for itself.
+            if (body.deviceId !== req.device._id.toString()) {
+                return res.status(403).json({ success: false, message: 'deviceId does not match the authenticated device.' });
+            }
+            // The event's pet must be the pet assigned to this feeder.
+            if (req.device.petId && body.petId !== req.device.petId.toString()) {
+                return res.status(403).json({ success: false, message: 'petId does not match the pet assigned to this device.' });
+            }
             if (body.scheduleId !== undefined && body.scheduleId !== null && !mongoose.isValidObjectId(body.scheduleId)) {
                 return res.status(400).json({ success: false, message: 'A valid scheduleId is required.' });
             }
@@ -176,8 +186,26 @@ router.post(
             if (!body.startedAt || (typeof body.startedAt !== 'string' && !(body.startedAt instanceof Date)) || isNaN(new Date(body.startedAt))) {
                 return res.status(400).json({ success: false, message: 'startedAt is required.' });
             }
-            if (body.completedAt && (typeof body.completedAt !== 'string' && !(body.completedAt instanceof Date)) || isNaN(new Date(body.completedAt))) {
+            if (body.completedAt !== undefined && body.completedAt !== null && body.completedAt !== '' &&
+                ((typeof body.completedAt !== 'string' && !(body.completedAt instanceof Date)) || isNaN(new Date(body.completedAt)))) {
                 return res.status(400).json({ success: false, message: 'completedAt must be a valid Date.' });
+            }
+
+            // A scheduled event tied to a schedule must match that schedule.
+            if (body.source === 'scheduled' && body.scheduleId !== undefined && body.scheduleId !== null) {
+                const schedule = await FeedingSchedule.findOne({
+                    _id: body.scheduleId,
+                    petId: body.petId,
+                    deviceId: body.deviceId
+                });
+
+                if (!schedule) {
+                    return res.status(400).json({ success: false, message: 'The schedule does not belong to this feeder and pet.' });
+                }
+
+                if (Math.abs(Number(schedule.amountGrams) - Number(body.requestedGrams)) > 0.01) {
+                    return res.status(400).json({ success: false, message: 'requestedGrams does not match the feeding schedule.' });
+                }
             }
 
             const eventId = body.eventId || crypto.randomUUID();
@@ -231,13 +259,13 @@ router.post(
 
 // POST /api/clinic/feeding-events/tare
 // Vet asks a registered feeder to reset its scale to 0.0 g. Writes a tare event
-// into the feeding history and returns the feeder so the app can act on it.
+// into the feeding history, flags the device so its next poll tares the load
+// cell, and returns the feeder so the app can act on it.
 router.post(
     '/tare',
     [
         requireAuth,
         authorizeRoles('veterinarian', 'veterinary_staff', 'veterinary'),
-        requireDeviceAuth,
         body('deviceId')
             .isMongoId()
             .withMessage('A valid feeder database ID is required.')
@@ -250,36 +278,51 @@ router.post(
                 return res.status(400).json({ success: false, message: 'A valid deviceId is required.' });
             }
 
-            const device = await Device.findById(deviceId)
-                .select('deviceCode deviceType status petId');
+            const device = await Device.findById(deviceId);
 
             if (!device) {
                 return res.status(404).json({ success: false, message: 'Feeder device not found.' });
+            }
+
+            if (device.deviceType !== 'feeder') {
+                return res.status(400).json({ success: false, message: 'Tare can only be requested for a feeder.' });
             }
 
             if (device.status !== 'active') {
                 return res.status(409).json({ success: false, message: 'Feeder device is not active.' });
             }
 
+            // Flag the device; its next schedule poll performs scale.tare()
+            // and the flag is cleared once delivered.
+            device.tareRequested = true;
+            await device.save();
+
             const eventId = 'TARE-' + crypto.randomUUID();
 
-            const event = await FeedingEvent.create({
-                petId: device.petId || undefined,
-                deviceId,
-                eventId,
-                source: 'manual',
-                status: 'tare',
-                requestedGrams: 0,
-                dispensedGrams: 0,
-                triggeredBy: req.user.id
-            });
+            // Feeding events require an assigned pet; a tare on an unassigned
+            // feeder is still delivered to the hardware but not logged as a
+            // feeding event.
+            let event = null;
+
+            if (device.petId) {
+                event = await FeedingEvent.create({
+                    petId: device.petId,
+                    deviceId: device._id,
+                    eventId,
+                    source: 'manual',
+                    status: 'tare',
+                    requestedGrams: 0,
+                    dispensedGrams: 0,
+                    triggeredBy: req.user.id
+                });
+            }
 
             await AuditLog.create({
                 actorUserId: req.user.id,
                 source: 'user',
                 action: 'FEEDING_TARE_REQUESTED',
-                entityType: 'feeding_event',
-                entityId: event._id,
+                entityType: event ? 'feeding_event' : 'device',
+                entityId: event ? event._id : device._id,
                 summary: `Veterinary staff requested a scale tare for feeder ${device.deviceCode}.`
             });
 
@@ -291,7 +334,7 @@ router.post(
                     deviceCode: device.deviceCode,
                     deviceType: device.deviceType,
                     status: device.status,
-                    pet: device.petId ? { id: device.petId.toString(), name: device.petId.name } : null
+                    pet: device.petId ? { id: device.petId.toString(), name: null } : null
                 },
                 tareRequested: true
             });

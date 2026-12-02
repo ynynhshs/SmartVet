@@ -402,6 +402,7 @@ function switchView(viewName) {
 
     if (viewName === 'feedingSchedules') {
     loadFeedingSchedules();
+    populateScheduleOptions();
 }
 
 if (viewName === 'devices') {
@@ -4319,38 +4320,95 @@ if (applyAuditFiltersButton) {
    FEEDING SCHEDULES
    ========================================================================== */
 
-// Populate the active feeder dropdown (pet selection removed: feeds are
-// assigned globally to a clinic; the schedule is tied to the clinic's
-// current context via a hidden petId field).
+// Feeders available for scheduling (refreshed by populateScheduleOptions).
+let scheduleFeeders = [];
+
+// Populate the active feeder dropdown. The selected feeder's assigned pet is
+// stored in the hidden schedulePetId field; schedules are created for that pet.
 async function populateScheduleOptions() {
     const deviceSelect = document.getElementById('scheduleDeviceId');
-    const petIdInput = document.getElementById('schedulePetId');
+    if (!deviceSelect) return;
+
+    const previous = deviceSelect.value;
     deviceSelect.replaceChildren();
     const placeholder = document.createElement('option');
     placeholder.value = '';
     placeholder.textContent = 'Choose an active feeder…';
     deviceSelect.appendChild(placeholder);
 
-    const data = await fetch('/api/clinic/devices', {
-        headers: { 'Authorization': 'Bearer ' + getToken(), 'Content-Type': 'application/json' }
-    });
     let list = [];
     try {
-        list = Array.isArray((await data.json()).devices) ? (await data.json()).devices : [];
+        const res = await fetch('/api/clinic/devices', {
+            headers: { 'Authorization': 'Bearer ' + getToken(), 'Content-Type': 'application/json' }
+        });
+        const body = await res.json(); // read the body once
+        list = Array.isArray(body.devices) ? body.devices : [];
     } catch {
         list = [];
     }
-    for (const dev of list) {
-        if (dev.deviceType === 'feeder' && dev.status === 'active') {
-            deviceSelect.appendChild(new Option(dev.deviceCode + ' (' + dev.status + ')', dev._id));
-        }
+
+    scheduleFeeders = list.filter((dev) => dev.deviceType === 'feeder' && dev.status === 'active');
+
+    for (const dev of scheduleFeeders) {
+        const id = dev.id || dev._id || '';
+        const petLabel = dev.pet && dev.pet.name ? ' · ' + dev.pet.name : '';
+        deviceSelect.appendChild(new Option(dev.deviceCode + ' (' + dev.status + ')' + petLabel, id));
     }
+
+    // Restore selection if still present, then sync hidden pet + hints.
+    if (previous && scheduleFeeders.some((d) => (d.id || d._id) === previous)) {
+        deviceSelect.value = previous;
+    }
+    syncScheduleFeederSelection();
 }
 
-// Load existing feeding schedules and render the list.
+/** Sync hidden pet id + hints from the currently selected feeder. */
+function syncScheduleFeederSelection() {
+    const deviceSelect = document.getElementById('scheduleDeviceId');
+    const petIdInput = document.getElementById('schedulePetId');
+    const petHint = document.getElementById('scheduleFeederPet');
+    const createBtn = document.getElementById('scheduleCreateBtn');
+    const tareBtn = document.getElementById('scheduleTareBtn');
+
+    const deviceId = deviceSelect ? deviceSelect.value : '';
+    const dev = scheduleFeeders.find((d) => (d.id || d._id) === deviceId);
+    const petId = dev && dev.pet ? (dev.pet.id || dev.pet._id || '') : '';
+
+    if (petIdInput) petIdInput.value = petId;
+
+    if (petHint) {
+        if (!dev) {
+            petHint.textContent = 'Pick a feeder to see its assigned pet.';
+            petHint.classList.remove('is-warning');
+        } else if (petId) {
+            petHint.textContent = 'Assigned pet: ' + (dev.pet.name || petId);
+            petHint.classList.remove('is-warning');
+        } else {
+            petHint.textContent = 'This feeder has no assigned pet. Assign a verified pet in Device Management first.';
+            petHint.classList.add('is-warning');
+        }
+    }
+
+    if (createBtn) createBtn.disabled = !(deviceId && petId);
+    if (tareBtn) tareBtn.disabled = !deviceId;
+}
+
+const SCHEDULE_DAY_NAMES = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+
+/** Format an HH:mm 24-hour time as a friendly 12-hour label. */
+function formatTime12h(hm) {
+    if (!hm || !/^[0-9]{2}:[0-9]{2}$/.test(hm)) return hm || '—';
+    let [h, m] = hm.split(':').map(Number);
+    const ampm = h >= 12 ? 'PM' : 'AM';
+    h = h % 12; if (h === 0) h = 12;
+    return h + ':' + String(m).padStart(2, '0') + ' ' + ampm;
+}
+
+// Load existing feeding schedules and render polished cards.
 async function loadFeedingSchedules() {
     const container = document.getElementById('feedingSchedulesHistory');
-    const statusFilter = document.getElementById('feedingStatusFilter');
+    if (!container) return;
+
     container.replaceChildren();
     container.setAttribute('aria-busy', 'true');
     addText(container, 'p', 'Loading feeding schedules…', 'muted');
@@ -4360,69 +4418,164 @@ async function loadFeedingSchedules() {
         const schedules = Array.isArray(data.schedules) ? data.schedules : [];
 
         if (!schedules.length) {
-            addText(container, 'p', 'No feeding schedules yet. Create one above.', 'muted');
+            const empty = document.createElement('div');
+            empty.className = 'schedule-empty';
+            addText(empty, 'p', 'No feeding schedules yet.', 'schedule-empty-title');
+            addText(empty, 'p', 'Create one above to start automatic feeding.', 'muted');
+            container.replaceChildren(empty);
             return;
         }
-
-        addText(container, 'p', `${schedules.length} schedule(s) found.`, 'muted');
 
         const list = document.createElement('div');
         list.className = 'feeding-schedules-list';
 
-        schedules.forEach((s) => {
-            const card = document.createElement('article');
-            card.className = 'schedule-card';
+        schedules.forEach((s) => list.appendChild(buildScheduleCard(s)));
 
-            const main = document.createElement('div');
-            main.className = 'schedule-main';
+        const summary = document.createElement('p');
+        summary.className = 'muted schedule-count';
+        summary.textContent = `${schedules.length} schedule${schedules.length === 1 ? '' : 's'}`;
 
-            const pet = s.pet && s.pet.name ? s.pet.name : 'Unknown pet';
-            const feeder = s.feeder && s.feeder.deviceCode ? s.feeder.deviceCode : 'Unknown feeder';
-            const days = Array.isArray(s.daysOfWeek) ? s.daysOfWeek.map((d) => ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][d] || String(d)).join(', ') : '';
-
-            const timeEl = document.createElement('div');
-            timeEl.className = 'schedule-time';
-            timeEl.textContent = s.feedTimeUtc || s.timeOfDay || '—';
-
-            const meta = document.createElement('div');
-            meta.className = 'schedule-meta';
-            meta.textContent = `Pet: ${pet} · Feeder: ${feeder} · ${days} · ${s.amountGrams}g`;
-
-            main.appendChild(timeEl);
-            main.appendChild(meta);
-
-            const daysEl = document.createElement('div');
-            daysEl.className = 'schedule-days';
-            const dayNames = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
-            (Array.isArray(s.daysOfWeek) ? s.daysOfWeek : []).forEach((d) => {
-                const span = document.createElement('span');
-                span.textContent = dayNames[d] || String(d);
-                span.title = 'Day ' + d;
-                daysEl.appendChild(span);
-            });
-
-            const actions = document.createElement('div');
-            actions.className = 'schedule-actions';
-            const viewBtn = document.createElement('button');
-            viewBtn.className = 'secondary';
-            viewBtn.textContent = 'View';
-            const removeBtn = document.createElement('button');
-            removeBtn.className = 'danger';
-            removeBtn.textContent = 'Remove';
-            actions.appendChild(viewBtn);
-            actions.appendChild(removeBtn);
-
-            card.appendChild(main);
-            card.appendChild(daysEl);
-            card.appendChild(actions);
-            list.appendChild(card);
-        });
-
-        container.replaceChildren(list);
+        container.replaceChildren(summary, list);
     } catch (err) {
         addText(container, 'p', 'Failed to load feeding schedules: ' + (err.message || 'Unknown error'), 'error');
     } finally {
         container.removeAttribute('aria-busy');
+    }
+}
+
+/** Build a single schedule card element. */
+function buildScheduleCard(s) {
+    const card = document.createElement('article');
+    card.className = 'schedule-card' + (s.isActive ? '' : ' is-inactive');
+    card.dataset.scheduleId = s.id || '';
+
+    const pet = s.pet && s.pet.name ? s.pet.name : 'Unknown pet';
+    const petCode = s.pet && s.pet.petCode ? s.pet.petCode : '';
+    const feeder = s.feeder && s.feeder.deviceCode ? s.feeder.deviceCode : 'Unknown feeder';
+    const days = Array.isArray(s.daysOfWeek) ? s.daysOfWeek.slice().sort((a, b) => a - b) : [];
+
+    // --- header row: time + amount + status ---
+    const header = document.createElement('div');
+    header.className = 'schedule-main';
+
+    const timeWrap = document.createElement('div');
+    timeWrap.className = 'schedule-time-wrap';
+    const timeEl = document.createElement('div');
+    timeEl.className = 'schedule-time';
+    timeEl.textContent = formatTime12h(s.timeOfDay);
+    const time24 = document.createElement('div');
+    time24.className = 'schedule-time-24';
+    time24.textContent = (s.timeOfDay || '') + (s.timezone ? ' · ' + s.timezone : '');
+    timeWrap.appendChild(timeEl);
+    timeWrap.appendChild(time24);
+
+    const amountEl = document.createElement('span');
+    amountEl.className = 'schedule-amount';
+    amountEl.textContent = (s.amountGrams != null ? s.amountGrams : '?') + ' g';
+
+    const statusEl = document.createElement('span');
+    statusEl.className = 'schedule-status ' + (s.isActive ? 'is-active' : 'is-paused');
+    statusEl.textContent = s.isActive ? 'Active' : 'Paused';
+
+    const headRight = document.createElement('div');
+    headRight.className = 'schedule-head-right';
+    headRight.appendChild(amountEl);
+    headRight.appendChild(statusEl);
+
+    header.appendChild(timeWrap);
+    header.appendChild(headRight);
+
+    // --- meta ---
+    const meta = document.createElement('div');
+    meta.className = 'schedule-meta';
+    meta.textContent = `Pet: ${pet}${petCode ? ' (' + petCode + ')' : ''} · Feeder: ${feeder}`;
+
+    // --- day chips ---
+    const daysEl = document.createElement('div');
+    daysEl.className = 'schedule-days';
+    SCHEDULE_DAY_NAMES.forEach((name, idx) => {
+        const span = document.createElement('span');
+        span.textContent = name;
+        span.title = name;
+        span.className = days.includes(idx) ? 'is-on' : 'is-off';
+        daysEl.appendChild(span);
+    });
+
+    // --- UTC note for the feeder ---
+    const utc = document.createElement('div');
+    utc.className = 'schedule-utc';
+    utc.textContent = s.feedTimeUtc ? `Feeder syncs at ${s.feedTimeUtc} UTC` : '';
+
+    // --- details (hidden until View) ---
+    const details = document.createElement('div');
+    details.className = 'schedule-details';
+    details.hidden = true;
+    const rows = [
+        ['Schedule ID', s.id || '—'],
+        ['Local time', (s.timeOfDay || '—') + (s.timezone ? ' (' + s.timezone + ')' : '')],
+        ['Feeder time (UTC)', s.feedTimeUtc || '—'],
+        ['Amount', (s.amountGrams != null ? s.amountGrams : '—') + ' g'],
+        ['Days', days.length ? days.map((d) => SCHEDULE_DAY_NAMES[d]).join(', ') : '—'],
+        ['Status', s.isActive ? 'Active' : 'Paused'],
+        ['Created by', s.createdBy && s.createdBy.fullName ? s.createdBy.fullName : '—'],
+        ['Created', s.createdAt ? new Date(s.createdAt).toLocaleString() : '—'],
+        ['Updated', s.updatedAt ? new Date(s.updatedAt).toLocaleString() : '—']
+    ];
+    rows.forEach(([label, value]) => {
+        const row = document.createElement('div');
+        row.className = 'schedule-detail-row';
+        addText(row, 'span', label, 'schedule-detail-label');
+        addText(row, 'span', value, 'schedule-detail-value');
+        details.appendChild(row);
+    });
+
+    // --- actions ---
+    const actions = document.createElement('div');
+    actions.className = 'schedule-actions';
+
+    const viewBtn = document.createElement('button');
+    viewBtn.type = 'button';
+    viewBtn.className = 'secondary';
+    viewBtn.textContent = 'View';
+    viewBtn.setAttribute('aria-expanded', 'false');
+    viewBtn.addEventListener('click', () => {
+        const willShow = details.hidden;
+        details.hidden = !willShow;
+        card.classList.toggle('is-expanded', willShow);
+        viewBtn.textContent = willShow ? 'Hide' : 'View';
+        viewBtn.setAttribute('aria-expanded', String(willShow));
+    });
+
+    const removeBtn = document.createElement('button');
+    removeBtn.type = 'button';
+    removeBtn.className = 'danger';
+    removeBtn.textContent = 'Remove';
+    removeBtn.addEventListener('click', () => removeFeedingSchedule(s.id, card, `${pet} at ${formatTime12h(s.timeOfDay)}`));
+
+    actions.appendChild(viewBtn);
+    actions.appendChild(removeBtn);
+
+    card.appendChild(header);
+    card.appendChild(meta);
+    card.appendChild(daysEl);
+    if (utc.textContent) card.appendChild(utc);
+    card.appendChild(actions);
+    card.appendChild(details);
+
+    return card;
+}
+
+/** Delete a schedule after confirmation and refresh the list. */
+async function removeFeedingSchedule(scheduleId, card, label) {
+    if (!scheduleId) return;
+    const ok = window.confirm(`Remove the feeding schedule for ${label || 'this schedule'}? The feeder will stop using it.`);
+    if (!ok) return;
+
+    try {
+        await apiRequest('/api/clinic/feeding-schedules/' + encodeURIComponent(scheduleId), { method: 'DELETE' });
+        if (card && card.parentNode) card.remove();
+    } catch (err) {
+        window.alert('Failed to remove schedule: ' + (err.message || 'Unknown error'));
     }
 }
 
@@ -4436,12 +4589,12 @@ async function createFeedingSchedule() {
     const timezone = document.getElementById('scheduleTimezone').value;
 
     if (!petId || !deviceId || !timeOfDay || !amountGrams || days.length === 0) {
-        showMessage(document.getElementById('feedingSchedulesHistory'), 'Please complete all fields.', 'error');
+        showMessage(document.getElementById('scheduleCreateMessage'), 'Please complete all fields.', 'error');
         return;
     }
 
     if (!/^[0-9]{2}:[0-9]{2}$/.test(timeOfDay)) {
-        showMessage(document.getElementById('feedingSchedulesHistory'), 'Time must be HH:mm (24-hour).', 'error');
+        showMessage(document.getElementById('scheduleCreateMessage'), 'Time must be HH:mm (24-hour).', 'error');
         return;
     }
 
@@ -4454,30 +4607,87 @@ async function createFeedingSchedule() {
         timezone
     };
 
-    const container = document.getElementById('feedingSchedulesHistory');
-    addText(container, 'p', 'Creating schedule…', 'muted');
     try {
         const data = await apiRequest('/api/clinic/feeding-schedules', {
             method: 'POST',
-            body: payload
+            body: JSON.stringify(payload)
         });
-        loadFeedingSchedules();
-        const petName = petId ? 'pet #' + petId : 'unknown pet';
-        showMessage(container, `Schedule created for ${petName} at ${timeOfDay} (${data.schedule?.feedTimeUtc || data.schedule?.timeOfDay}).`, 'success');
+        // Prefer the pet name returned by the server, then the selected
+        // feeder's assigned pet name, then a safe fallback.
+        const selectedFeeder = scheduleFeeders.find((d) => (d.id || d._id) === deviceId);
+        const petName = (data.schedule && data.schedule.pet && data.schedule.pet.name)
+            || (selectedFeeder && selectedFeeder.pet && selectedFeeder.pet.name)
+            || (data.schedule && data.schedule.petName)
+            || 'unknown pet';
+        // Refresh the list first, then show the confirmation so it isn't wiped.
+        await loadFeedingSchedules();
+        showMessage(document.getElementById('scheduleCreateMessage'), `Schedule created for ${petName} at ${timeOfDay} (${data.schedule?.feedTimeUtc || data.schedule?.timeOfDay}).`, 'success');
         // Also refresh the device/feeder options to pick up any updates.
         populateScheduleOptions();
     } catch (err) {
-        showMessage(container, 'Failed to create schedule: ' + (err.message || 'Unknown error'), 'error');
+        showMessage(document.getElementById('scheduleCreateMessage'), 'Failed to create schedule: ' + (err.message || 'Unknown error'), 'error');
     }
 }
 
-// Wire the schedule form submit button.
+// Ask the selected feeder to reset its load cell to 0.0 g.
+async function requestScheduleTare() {
+    const deviceSelect = document.getElementById('scheduleDeviceId');
+    const msgEl = document.getElementById('scheduleTareMessage');
+    const btn = document.getElementById('scheduleTareBtn');
+    const deviceId = deviceSelect ? deviceSelect.value : '';
+
+    if (!deviceId) {
+        if (msgEl) { msgEl.textContent = 'Choose an active feeder first.'; msgEl.className = 'message error'; }
+        return;
+    }
+
+    if (btn) btn.disabled = true;
+    if (msgEl) { msgEl.textContent = 'Requesting tare…'; msgEl.className = 'message'; }
+
+    try {
+        await apiRequest('/api/clinic/feeding-events/tare', {
+            method: 'POST',
+            body: JSON.stringify({ deviceId })
+        });
+        if (msgEl) {
+            msgEl.textContent = 'Tare requested. The feeder will reset its scale to 0.0 g on its next sync.';
+            msgEl.className = 'message success';
+        }
+    } catch (err) {
+        if (msgEl) { msgEl.textContent = 'Tare failed: ' + (err.message || 'Unknown error'); msgEl.className = 'message error'; }
+    } finally {
+        // Re-enable based on current selection.
+        syncScheduleFeederSelection();
+    }
+}
+
+// Wire the schedule form controls.
 (function () {
     const createBtn = document.getElementById('scheduleCreateBtn');
-    if (createBtn) {
-        createBtn.addEventListener('click', createFeedingSchedule);
-    }
+    if (createBtn) createBtn.addEventListener('click', createFeedingSchedule);
+
+    const deviceSelect = document.getElementById('scheduleDeviceId');
+    if (deviceSelect) deviceSelect.addEventListener('change', syncScheduleFeederSelection);
+
+    const tareBtn = document.getElementById('scheduleTareBtn');
+    if (tareBtn) tareBtn.addEventListener('click', requestScheduleTare);
+
+    // Day presets.
+    document.querySelectorAll('.day-presets [data-days]').forEach((chip) => {
+        chip.addEventListener('click', () => {
+            const mode = chip.getAttribute('data-days');
+            const boxes = document.querySelectorAll('#scheduleDaysOfWeek input[type="checkbox"]');
+            let selected = [];
+            if (mode === 'every-day') selected = [0, 1, 2, 3, 4, 5, 6];
+            else if (mode === 'weekdays') selected = [1, 2, 3, 4, 5];
+            else if (mode === 'weekend') selected = [0, 6];
+            else selected = [];
+            boxes.forEach((cb) => { cb.checked = selected.includes(Number(cb.value)); });
+        });
+    });
 })();
 
 switchView('overview');
 verifyVeterinarySession();
+
+

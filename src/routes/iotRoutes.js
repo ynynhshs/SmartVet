@@ -15,10 +15,90 @@ const Notification = require('../models/Notification');
 const { requireDeviceAuth } =
     require('../middleware/deviceAuthMiddleware');
 
+const Device = require('../models/Device');
+const { computeFeedTimeUtc } = require('../utils/scheduleTime');
+
 const router = express.Router();
 
 // All endpoints in this file require a registered, active IoT device.
 router.use(requireDeviceAuth);
+
+// GET /api/iot/feeding-schedules
+// Device-authenticated feeding plan for the authenticated feeder.
+/**
+ * Return the active feeding schedules assigned to this feeder (and its pet),
+ * shaped for embedded devices. `feedTimeUtc` is the wall-clock time converted
+ * to UTC (HH:mm) so the feeder can match its UTC RTC. When a veterinary user
+ * has requested a scale tare, `tareRequested` is true exactly once: the flag
+ * is cleared atomically so a single poll consumes it.
+ */
+router.get('/feeding-schedules', async (req, res, next) => {
+    try {
+        const device = req.device;
+
+        const filter = {
+            deviceId: device._id,
+            isActive: true
+        };
+
+        // Schedules are always tied to the pet assigned to the feeder; only
+        // return this feeder's plan, never schedules for other devices.
+        if (device.petId) {
+            filter.petId = device.petId;
+        }
+
+        const schedules = await FeedingSchedule.find(filter)
+            .populate('petId', 'name petCode species')
+            .sort({ timeOfDay: 1 })
+            .lean();
+
+        const serialized = schedules.map((schedule) => {
+            const pet = schedule.petId;
+
+            return {
+                id: schedule._id.toString(),
+                pet: pet && pet._id ? {
+                    id: pet._id.toString(),
+                    name: pet.name,
+                    petCode: pet.petCode,
+                    species: pet.species
+                } : null,
+                timeOfDay: schedule.timeOfDay,
+                feedTimeUtc: computeFeedTimeUtc(
+                    schedule.timeOfDay,
+                    schedule.timezone
+                ),
+                daysOfWeek: schedule.daysOfWeek,
+                amountGrams: schedule.amountGrams,
+                timezone: schedule.timezone,
+                isActive: schedule.isActive
+            };
+        });
+
+        // Consume a pending tare request exactly once.
+        let tareRequested = false;
+
+        if (device.tareRequested) {
+            const cleared = await Device.updateOne(
+                { _id: device._id, tareRequested: true },
+                { $set: { tareRequested: false } }
+            );
+
+            tareRequested = cleared.modifiedCount > 0 || cleared.matchedCount > 0;
+        }
+
+        return res.status(200).json({
+            success: true,
+            count: serialized.length,
+            schedules: serialized,
+            tareRequested,
+            deviceId: device._id.toString(),
+            petId: device.petId ? device.petId.toString() : null
+        });
+    } catch (error) {
+        return next(error);
+    }
+});
 
 // POST /api/iot/feeding-events
 // Record a completed, failed, or cancelled feeding attempt.

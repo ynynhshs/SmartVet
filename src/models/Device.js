@@ -59,6 +59,13 @@ const deviceSchema = new mongoose.Schema(
             default: null
         },
 
+        // Pending request for the device to reset its scale (tare) to 0.0 g.
+        // Set by veterinary staff; cleared when the device picks it up.
+        tareRequested: {
+            type: Boolean,
+            default: false
+        },
+
         // Version of the firmware running on the device.
         firmwareVersion: {
             type: String,

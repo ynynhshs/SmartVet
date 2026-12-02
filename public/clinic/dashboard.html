@@ -1015,6 +1015,7 @@
                                 <option value="completed">Completed</option>
                                 <option value="failed">Failed</option>
                                 <option value="cancelled">Cancelled</option>
+                                <option value="tare">Tare</option>
                             </select>
                         </div>
 
@@ -1059,12 +1060,13 @@
                     <p class="muted">
                         Give the automatic feeder its daily/weekly feeding plan.
                         The vet sets it; the owner only sees the dispensed
-                        results.
+                        results. The feeder syncs this list every 30 seconds.
                     </p>
                 </div>
             </div>
 
-            <section class="workspace-panel">
+            <!-- New schedule -->
+            <section class="workspace-panel schedule-panel">
                 <div class="section-heading">
                     <div>
                         <h2>New Feeding Schedule</h2>
@@ -1076,11 +1078,14 @@
                 </div>
 
                 <div class="schedule-create-form">
-                    <div class="form-group">
+                    <div class="form-group schedule-feeder-group">
                         <label for="scheduleDeviceId">Feeder</label>
                         <select id="scheduleDeviceId" class="input-field">
                             <option value="">Choose an active feeder…</option>
                         </select>
+                        <p class="field-hint muted" id="scheduleFeederPet">
+                            Pick a feeder to see its assigned pet.
+                        </p>
                     </div>
 
                     <div class="form-group">
@@ -1089,17 +1094,16 @@
                     </div>
 
                     <div class="form-row">
-                        <div class="form-group" style="flex:1">
-                            <label for="scheduleTimeOfDay">Feeding Time (HH:mm)</label>
+                        <div class="form-group">
+                            <label for="scheduleTimeOfDay">Feeding Time</label>
                             <input
-                                type="text"
+                                type="time"
                                 id="scheduleTimeOfDay"
                                 class="input-field"
-                                placeholder="e.g. 23:30"
-                                maxlength="5">
+                                placeholder="e.g. 23:30">
                         </div>
 
-                        <div class="form-group" style="flex:1">
+                        <div class="form-group">
                             <label for="scheduleAmountGrams">Amount (g)</label>
                             <input
                                 type="number"
@@ -1107,13 +1111,14 @@
                                 class="input-field"
                                 min="1"
                                 max="5000"
+                                step="1"
                                 placeholder="e.g. 50">
                         </div>
                     </div>
 
                     <div class="form-group">
-                        <label for="scheduleDaysOfWeek">Days (select all that apply)</label>
-                        <div class="day-checkboxes" id="scheduleDaysOfWeek">
+                        <label for="scheduleDaysOfWeek">Days</label>
+                        <div class="day-checkboxes" id="scheduleDaysOfWeek" role="group" aria-label="Feeding days">
                             <label class="day-checkbox"><input type="checkbox" value="0"> Sun</label>
                             <label class="day-checkbox"><input type="checkbox" value="1"> Mon</label>
                             <label class="day-checkbox"><input type="checkbox" value="2"> Tue</label>
@@ -1122,16 +1127,24 @@
                             <label class="day-checkbox"><input type="checkbox" value="5"> Fri</label>
                             <label class="day-checkbox"><input type="checkbox" value="6"> Sat</label>
                         </div>
+                        <div class="day-presets" role="group" aria-label="Day presets">
+                            <button type="button" class="chip" data-days="every-day">Every day</button>
+                            <button type="button" class="chip" data-days="weekdays">Weekdays</button>
+                            <button type="button" class="chip" data-days="weekend">Weekend</button>
+                            <button type="button" class="chip" data-days="clear">Clear</button>
+                        </div>
                     </div>
 
-                    <div class="form-group">
-                        <label for="scheduleTimezone">Time zone</label>
-                        <select id="scheduleTimezone" class="input-field">
-                            <option value="Asia/Manila">Asia/Manila (UTC+8)</option>
-                            <option value="UTC">UTC</option>
-                            <option value="America/New_York">America/New_York (UTC-4/-5)</option>
-                            <option value="Europe/London">Europe/London (UTC+0)</option>
-                        </select>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="scheduleTimezone">Time zone</label>
+                            <select id="scheduleTimezone" class="input-field">
+                                <option value="Asia/Manila">Asia/Manila (UTC+8)</option>
+                                <option value="UTC">UTC</option>
+                                <option value="America/New_York">America/New_York (UTC-4/-5)</option>
+                                <option value="Europe/London">Europe/London (UTC+0)</option>
+                            </select>
+                        </div>
                     </div>
 
                     <div class="form-actions">
@@ -1142,8 +1155,39 @@
                             Create Schedule
                         </button>
                     </div>
+                    <p class="message" id="scheduleCreateMessage" role="status" aria-live="polite"></p>
                 </div>
+            </section>
 
+            <!-- Scale controls -->
+            <section class="workspace-panel schedule-tare-panel" id="scheduleTarePanel">
+                <div class="section-heading">
+                    <div>
+                        <h2>Scale Control</h2>
+                        <p class="muted">
+                            Reset the feeder's load cell. On the next sync the
+                            feeder tares its scale so the current weight reads
+                            <strong>0.0&nbsp;g</strong>.
+                        </p>
+                    </div>
+                </div>
+                <div class="schedule-tare-row">
+                    <button
+                        type="button"
+                        class="secondary tare-btn"
+                        id="scheduleTareBtn">
+                        Tare scale (reset to 0.0 g)
+                    </button>
+                    <p class="muted tare-hint">
+                        Select a feeder above first. The feeder applies the tare
+                        within ~30 seconds.
+                    </p>
+                </div>
+                <p class="message" id="scheduleTareMessage" role="status" aria-live="polite"></p>
+            </section>
+
+            <!-- Existing schedules -->
+            <section class="workspace-panel">
                 <div class="section-heading">
                     <div>
                         <h2>Existing Schedules</h2>

@@ -1,13 +1,14 @@
 
 const express = require('express');
 const mongoose = require('mongoose');
-const { body, validationResult } = require('express-validator');
+const { body, param, validationResult } = require('express-validator');
 
 const FeedingSchedule = require('../models/FeedingSchedule');
 const Device = require('../models/Device');
 const Pet = require('../models/Pet');
 const AuditLog = require('../models/AuditLog');
 const { attachActors } = require('../services/actorService');
+const { computeFeedTimeUtc } = require('../utils/scheduleTime');
 
 const {
     requireAuth,
@@ -42,42 +43,7 @@ function validateRequest(req, res) {
     return false;
 }
 
-/**
- /** Approximate UTC offset (minutes) for common timezones. */
- const TIMEZONE_OFFSETS = {
-     'UTC': 0,
-     'Asia/Manila': 480,
-     'Asia/Tokyo': 540,
-     'Asia/Singapore': 480,
-     'Asia/Kuala_Lumpur': 480,
-     'Asia/Dubai': 240,
-     'America/New_York': -240,
-     'America/Chicago': -300,
-     'America/Los_Angeles': -420,
-     'America/Toronto': -240,
-     'America/Mexico_City': -360,
-     'Europe/London': 0,
-     'Europe/Paris': 60,
-     'Europe/Berlin': 60,
-     'Europe/Rome': 60,
-     'Australia/Sydney': 600,
-     'Australia/Melbourne': 600,
-     'Pacific/Auckland': 720
- };
-
- /** Convert a wall-clock time (HH:mm in the given timezone) to UTC (HH:mm). */
- function computeFeedTimeUtc(timeOfDay, timezone) {
-     const [h, m] = timeOfDay.split(':').map(Number);
-     let totalMinutes = h * 60 + m;
-     const offsetMinutes = TIMEZONE_OFFSETS[timezone] || 0;
-     let utcMinutes = totalMinutes - offsetMinutes;
-     // Normalise to 0-1439 (handles negative times across midnight)
-     utcMinutes = ((utcMinutes % 1440) + 1440) % 1440;
-     return String(Math.floor(utcMinutes / 60)).padStart(2, '0') + ':' +
-         String(utcMinutes % 60).padStart(2, '0');
- }
-
- /** Shape a FeedingSchedule document for responses, resolving populated pet and
+/** Shape a FeedingSchedule document for responses, resolving populated pet and
   *  feeder plus the cross-collection `createdBy` actor. Includes `feedTimeUtc`
   *  so the ESP32 feeder can compare UTC clock time against each schedule. */
  function serializeSchedule(schedule) {
@@ -287,6 +253,63 @@ router.post(
                 });
             }
 
+            return next(error);
+        }
+    }
+);
+
+// DELETE /api/clinic/feeding-schedules/:scheduleId
+// Remove a feeding schedule. The feeder stops pulling it on its next poll.
+/**
+ * Permanently delete a feeding schedule, writing an audit entry. Only
+ * veterinary personnel can remove schedules.
+ */
+router.delete(
+    '/:scheduleId',
+    [param('scheduleId').isMongoId().withMessage('Invalid schedule ID.')],
+    async (req, res, next) => {
+        if (!validateRequest(req, res)) {
+            return;
+        }
+
+        try {
+            const schedule = await FeedingSchedule.findById(req.params.scheduleId)
+                .populate('petId', 'name petCode species')
+                .populate('deviceId', 'deviceCode deviceType status')
+                .lean();
+
+            if (!schedule) {
+                return res.status(404).json({
+                    success: false,
+                    message: 'Feeding schedule not found.'
+                });
+            }
+
+            const petName = schedule.petId && schedule.petId.name
+                ? schedule.petId.name
+                : 'unknown pet';
+            const feederCode = schedule.deviceId && schedule.deviceId.deviceCode
+                ? schedule.deviceId.deviceCode
+                : 'unknown feeder';
+
+            await FeedingSchedule.deleteOne({ _id: schedule._id });
+
+            await AuditLog.create({
+                actorUserId: req.user.id,
+                source: 'user',
+                action: 'FEEDING_SCHEDULE_DELETED',
+                entityType: 'feeding_schedule',
+                entityId: schedule._id,
+                summary:
+                    `Deleted a feeding schedule for pet ${petName} using feeder ${feederCode}.`
+            });
+
+            return res.status(200).json({
+                success: true,
+                message: 'Feeding schedule deleted successfully.',
+                id: schedule._id.toString()
+            });
+        } catch (error) {
             return next(error);
         }
     }
