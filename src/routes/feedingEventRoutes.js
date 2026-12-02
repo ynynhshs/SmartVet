@@ -33,7 +33,13 @@ const allowedStatuses = [
  * optionally filtered by pet, device or status; validates all query ids and the
  * status allow-list.
  */
-router.get('/', async (req, res, next) => {
+router.get(
+    '/',
+    [
+        requireAuth,
+        authorizeRoles('veterinarian', 'veterinary_staff', 'veterinary')
+    ],
+    async (req, res, next) => {
     try {
         // Feeding history is veterinary staff only (vet, veterinary_staff, veterinary).
         if (!req.user || !['veterinarian', 'veterinary_staff', 'veterinary'].includes(req.user.role)) {

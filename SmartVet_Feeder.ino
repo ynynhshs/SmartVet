@@ -7,6 +7,8 @@
 #include <HTTPClient.h>
 #include <WiFiClientSecure.h>
 #include <esp_random.h>
+#include <time.h>
+#include <esp_task_wdt.h>
 
 // =====================================================================
 // SmartVet automatic feeder (ESP32 + HX711 load cell + servo + DS3231 RTC)
@@ -267,9 +269,21 @@ String jsonGetObject(const String& obj, const String& key) {
 // ============== TIME HELPERS ==============
 
 String nowUtcString(RTC_DS3231& rtcRef) {
+    // Emit a correct UTC timestamp. The DS3231 (rtcRef) keeps LOCAL time for
+    // scheduling; the ESP32 system clock (time()) is synced to UTC via NTP
+    // after WiFi connects. We use the system clock when it's valid, else
+    // honestly fall back to local time WITHOUT claiming 'Z' (UTC).
+    time_t t = time(nullptr);
+    if (t >= 1700000000) { // ~2023-11; NTP has synced
+        struct tm tmUtc;
+        gmtime_r(&t, &tmUtc);
+        char buf[25];
+        strftime(buf, sizeof(buf), "%Y-%m-%dT%H:%M:%SZ", &tmUtc);
+        return String(buf);
+    }
     DateTime now = rtcRef.now();
     char buf[25];
-    sprintf(buf, "%04d-%02d-%02dT%02d:%02d:%02dZ",
+    sprintf(buf, "%04d-%02d-%02dT%02d:%02d:%02d",
             now.year(), now.month(), now.day(),
             now.hour(), now.minute(), now.second());
     return String(buf);
@@ -305,6 +319,24 @@ void setup() {
     delay(1000);
     Serial.begin(115200);
     delay(1000);
+
+    // This firmware intentionally does blocking work (servo timing + HTTP)
+    // inside loop(). Don't let the watchdog reset the board while a feed or
+    // network call is in progress.
+    //
+    // IMPORTANT (arduino-esp32 4.0 / ESP-IDF 5): do NOT esp_task_wdt_delete()
+    // the loop task. arduino-esp32's loopTask itself calls
+    // esp_task_wdt_reset() after every loop(); if the task is unsubscribed it
+    // logs "task_wdt: esp_task_wdt_reset: task not found" forever. Instead,
+    // reconfigure the task WDT with a very long timeout and don't panic, and
+    // leave the loop task subscribed. Also disable the hardware TG0/TG1 WDTs.
+    esp_task_wdt_config_t wdtCfg = {};
+    wdtCfg.timeout_ms = 60000;   // generous timeout for blocking feed/HTTP
+    wdtCfg.idle_core_mask = 0;   // don't watch idle tasks
+    wdtCfg.trigger_panic = false;
+    esp_task_wdt_reconfigure(&wdtCfg);
+    disableCore0WDT();           // hardware TG0 watchdog
+    disableCore1WDT();           // hardware TG1 watchdog
 
     Serial.println("--- SmartVet Feeder Booting ---");
 
@@ -347,6 +379,9 @@ void setup() {
     }
     if (WiFi.status() == WL_CONNECTED) {
         Serial.println("\nWiFi Connected!");
+        // Sync the ESP32 system clock to UTC via NTP (does NOT touch the
+        // DS3231 local-time rtc used for schedule matching).
+        configTime(0, 0, "pool.ntp.org", "time.nist.gov", "time.google.com");
     } else {
         Serial.println("\nWiFi Failed to connect.");
     }
@@ -673,7 +708,7 @@ void sendToServer(float requestedGrams, float dispensedGrams,
 
     HTTPClient http;
     http.begin(client, serverUrl);
-    http.setTimeout(15000);
+    http.setTimeout(8000);
     http.addHeader("Content-Type", "application/json");
     http.addHeader("X-Device-Token", deviceToken);
 

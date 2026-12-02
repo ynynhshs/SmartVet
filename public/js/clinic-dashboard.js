@@ -135,7 +135,12 @@ if (qrOwnerMailButton) {
     qrOwnerMailButton.addEventListener('click', () => {
         const email = (qrOwnerEmail?.textContent || '').trim();
         if (email && email !== 'Not provided') {
-            window.location.href = `mailto:${email}`;
+            // Open Gmail's web compose in a new tab, pre-filled with the
+            // owner's email so they can type the message immediately.
+            const gmailCompose =
+                'https://mail.google.com/mail/?view=cm&fs=1&to=' +
+                encodeURIComponent(email);
+            window.open(gmailCompose, '_blank', 'noopener');
         }
     });
 }
@@ -1024,20 +1029,36 @@ function createPetCard(pet) {
 }
 
     addText(card, 'h3', pet.name || 'Unnamed pet');
-    addText(card, 'p', `Species: ${pet.species || 'Not provided'}`);
-    addText(card, 'p', `Breed: ${pet.breed || 'Not provided'}`);
-    addText(card, 'p', `Sex: ${pet.sex || 'Not provided'}`);
-    addText(card, 'p', `Date of birth: ${formatDate(pet.dateOfBirth)}`);
-    addText(card, 'p', `Color: ${pet.color || 'Not provided'}`);
+
+    // Readable pet information grid.
+    const info = document.createElement('dl');
+    info.className = 'pending-pet-info';
+
+    /** Appends a labelled fact row to the pet-info grid. */
+    function addInfo(label, value) {
+        const item = document.createElement('div');
+        item.className = 'pending-pet-info-item';
+        addText(item, 'dt', label);
+        addText(item, 'dd', value || 'Not provided');
+        info.appendChild(item);
+    }
+
+    addInfo('Species', pet.species || 'Not provided');
+    addInfo('Breed', pet.breed || 'Not provided');
+    addInfo('Sex', pet.sex || 'Not provided');
+    addInfo('Date of birth', formatDate(pet.dateOfBirth));
+    addInfo('Color', pet.color || 'Not provided');
 
     const owner = pet.owner || pet.ownerUserId;
 
     if (owner && typeof owner === 'object') {
-        addText(card, 'p', `Owner: ${owner.fullName || 'Not available'}`);
-        addText(card, 'p', `Owner email: ${owner.email || 'Not available'}`);
+        addInfo('Owner', owner.fullName || 'Not available');
+        addInfo('Owner email', owner.email || 'Not available');
     } else {
-        addText(card, 'p', 'Owner information is unavailable.');
+        addInfo('Owner', 'Owner information is unavailable.');
     }
+
+    card.appendChild(info);
 
     const status = addText(
         card,
