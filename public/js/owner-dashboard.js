@@ -1497,8 +1497,8 @@ function connectOwnerActivityStream() {
         'Loading feeding history...'
     );
 
-    // Replaced empty state with Skeleton Loader
-    ownerFeedingEventList.replaceChildren(createSkeletonLoader(2));
+    // Clear previous content; no skeleton loader is shown.
+    ownerFeedingEventList.replaceChildren();
 
     try {
         await populateOwnerFeedingPetFilter();
@@ -1527,7 +1527,7 @@ function connectOwnerActivityStream() {
             empty.textContent =
                 'No feeding events have been recorded for your pets yet.';
 
-            ownerFeedingEventList.appendChild(empty);
+            ownerFeedingEventList.replaceChildren(empty);
 
             showMessage(
                 ownerFeedingEventsSummary,
@@ -1537,11 +1537,15 @@ function connectOwnerActivityStream() {
             return;
         }
 
+        // Build all cards first, then replace contents atomically with the
+        // newest events (server returns newest-first). No skeleton/loader.
+        const fragment = document.createDocumentFragment();
+
         events.forEach((event) => {
-            ownerFeedingEventList.appendChild(
-                createOwnerFeedingEventCard(event)
-            );
+            fragment.appendChild(createOwnerFeedingEventCard(event));
         });
+
+        ownerFeedingEventList.replaceChildren(fragment);
 
         showMessage(
             ownerFeedingEventsSummary,
@@ -1549,6 +1553,7 @@ function connectOwnerActivityStream() {
             'success'
         );
     } catch (error) {
+        ownerFeedingEventList.replaceChildren();
         showMessage(
             ownerFeedingEventsSummary,
             error.message || 'Unable to load feeding history.',
