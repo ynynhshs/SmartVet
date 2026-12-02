@@ -172,7 +172,6 @@ const quickActionButtons = document.querySelectorAll('[data-view-target]');
 const views = {
     overview: document.getElementById('overviewSection'),
     pending: document.getElementById('pendingSection'),
-    vaccinations: document.getElementById('vaccinationSection'),
     feedingEvents: document.getElementById('feedingEventsSection'),
     feedingSchedules: document.getElementById('feedingSchedulesSection'),
     qrScanner: document.getElementById('qrScannerSection'),
@@ -391,14 +390,6 @@ function switchView(viewName) {
 
     if (viewName === 'pending') {
         loadPendingPets();
-    }
-
-    if (viewName === 'vaccinations') {
-        if (approvedPets.length === 0) {
-            loadApprovedPets();
-        } else {
-            loadVaccinationHistory(approvedPetSelect.value);
-        }
     }
 
     if (viewName === 'feedingEvents') {
@@ -1298,6 +1289,8 @@ function showApprovalResult(data) {
 
 /** Updates the approved-pet detail line for the currently selected pet, or prompts the user to select one. */
 function updateSelectedPetInfo() {
+    if (!approvedPetSelect || !selectedPetInfo) return;
+
     const pet = approvedPets.find(
         (item) => item.id === approvedPetSelect.value
     );
@@ -1313,91 +1306,65 @@ function updateSelectedPetInfo() {
         `Owner: ${pet.owner?.fullName || 'Unavailable'}.`;
 }
 
-/** Fetches approved pets, rebuilds the selection dropdown while preserving the prior selection, and loads the selected pet's vaccination history. */
+/** Fetches approved pets, populating `approvedPets` (used by QR scan + counts). */
 async function loadApprovedPets() {
     if (!dashboardReady) return;
 
-    const previousPetId = approvedPetSelect.value;
-
-    refreshApprovedPetsButton.disabled = true;
-    approvedPetSelect.disabled = true;
+    // Optional legacy dropdown (page removed); guard everything.
+    const previousPetId = approvedPetSelect ? approvedPetSelect.value : '';
+    if (refreshApprovedPetsButton) refreshApprovedPetsButton.disabled = true;
+    if (approvedPetSelect) approvedPetSelect.disabled = true;
 
     try {
         const data = await apiRequest('/api/clinic/pets/approved');
         approvedPets = Array.isArray(data.pets) ? data.pets : [];
 
         updateApprovedCount(approvedPets.length);
-        approvedPetSelect.replaceChildren();
 
-        const placeholder = document.createElement('option');
-        placeholder.value = '';
-        placeholder.textContent = approvedPets.length
-            ? 'Select an approved pet'
-            : 'No approved pets available';
+        if (approvedPetSelect) {
+            approvedPetSelect.replaceChildren();
 
-        approvedPetSelect.appendChild(placeholder);
+            const placeholder = document.createElement('option');
+            placeholder.value = '';
+            placeholder.textContent = approvedPets.length
+                ? 'Select an approved pet'
+                : 'No approved pets available';
+            approvedPetSelect.appendChild(placeholder);
 
-        approvedPets.forEach((pet) => {
-            const option = document.createElement('option');
-            option.value = pet.id;
-            option.textContent =
-                `${pet.petCode || 'No Pet ID'} — ${pet.name} (${pet.species})`;
+            approvedPets.forEach((pet) => {
+                const option = document.createElement('option');
+                option.value = pet.id;
+                option.textContent =
+                    `${pet.petCode || 'No Pet ID'} — ${pet.name} (${pet.species})`;
+                approvedPetSelect.appendChild(option);
+            });
 
-            approvedPetSelect.appendChild(option);
-        });
+            if (approvedPets.some((pet) => pet.id === previousPetId)) {
+                approvedPetSelect.value = previousPetId;
+            } else if (approvedPets.length > 0) {
+                approvedPetSelect.value = approvedPets[0].id;
+            }
 
-        if (approvedPets.some((pet) => pet.id === previousPetId)) {
-            approvedPetSelect.value = previousPetId;
-        } else if (approvedPets.length > 0) {
-            approvedPetSelect.value = approvedPets[0].id;
+            approvedPetSelect.disabled = approvedPets.length === 0;
         }
 
-        approvedPetSelect.disabled = approvedPets.length === 0;
         updateSelectedPetInfo();
-
-        await loadVaccinationHistory(approvedPetSelect.value);
-
-        if (approvedPets.length === 0) {
-            showMessage(
-                vaccinationMessage,
-                'No approved pets are available for vaccination recording.',
-                ''
-            );
-        } else {
-            showMessage(
-                vaccinationMessage,
-                `${approvedPets.length} approved pet(s) loaded.`,
-                'success'
-            );
-        }
     } catch (error) {
         approvedPets = [];
-        approvedPetSelect.replaceChildren();
-
-        const option = document.createElement('option');
-        option.value = '';
-        option.textContent = 'Unable to load approved pets';
-        approvedPetSelect.appendChild(option);
-
-        approvedPetSelect.disabled = true;
         updateApprovedCount('—');
+
+        if (approvedPetSelect) {
+            approvedPetSelect.replaceChildren();
+            const option = document.createElement('option');
+            option.value = '';
+            option.textContent = 'Unable to load approved pets';
+            approvedPetSelect.appendChild(option);
+            approvedPetSelect.disabled = true;
+        }
+
         updateSelectedPetInfo();
-
-        vaccinationHistory.replaceChildren();
-        addText(
-            vaccinationHistory,
-            'p',
-            error.message || 'Unable to load approved pets.',
-            'error'
-        );
-
-        showMessage(
-            vaccinationMessage,
-            error.message || 'Unable to load approved pets.',
-            'error'
-        );
     } finally {
-        refreshApprovedPetsButton.disabled = false;
+        if (refreshApprovedPetsButton) refreshApprovedPetsButton.disabled = false;
     }
 }
 
@@ -1405,6 +1372,9 @@ async function loadApprovedPets() {
 
 /** Fetches and renders vaccination cards for the given approved pet, with empty, loading, and error states. */
 async function loadVaccinationHistory(petId) {
+    // Standalone vaccination-history page was removed; no-op if absent.
+    if (!vaccinationHistory) return;
+
     vaccinationHistory.replaceChildren();
 
     if (!petId) {
@@ -1510,100 +1480,8 @@ async function loadVaccinationHistory(petId) {
     }
 }
 
-/* Vaccination form submission */
-
-vaccinationForm.addEventListener('submit', async (event) => {
-    event.preventDefault();
-
-    const petId = approvedPetSelect.value;
-
-    if (!petId) {
-        showMessage(
-            vaccinationMessage,
-            'Please select an approved pet first.',
-            'error'
-        );
-        return;
-    }
-
-    const administeredDate = administeredDateInput.value;
-    const nextDueDate = nextDueDateInput.value;
-
-    if (nextDueDate && nextDueDate < administeredDate) {
-        showMessage(
-            vaccinationMessage,
-            'The next due date cannot be earlier than the administration date.',
-            'error'
-        );
-        nextDueDateInput.focus();
-        return;
-    }
-
-    const payload = {
-        vaccineName: document.getElementById('vaccineName').value.trim(),
-        administeredDate,
-        batchNumber: document.getElementById('batchNumber').value.trim(),
-        manufacturer: document.getElementById('manufacturer').value.trim(),
-        dosage: document.getElementById('dosage').value.trim(),
-        notes: document.getElementById('vaccinationNotes').value.trim()
-    };
-
-    if (nextDueDate) {
-        payload.nextDueDate = nextDueDate;
-    }
-
-    saveVaccinationButton.disabled = true;
-    saveVaccinationButton.textContent = 'Saving...';
-
-    try {
-        const data = await apiRequest(
-            `/api/clinic/pets/${encodeURIComponent(petId)}/vaccinations`,
-            {
-                method: 'POST',
-                body: JSON.stringify(payload)
-            }
-        );
-
-        showMessage(
-            vaccinationMessage,
-            data.message || 'Vaccination record saved successfully.',
-            'success'
-        );
-
-        vaccinationForm.reset();
-
-        administeredDateInput.max = localDateString();
-        nextDueDateInput.min = '';
-
-        await loadVaccinationHistory(petId);
-    } catch (error) {
-        showMessage(
-            vaccinationMessage,
-            error.message || 'Unable to save the vaccination record.',
-            'error'
-        );
-    } finally {
-        saveVaccinationButton.disabled = false;
-        saveVaccinationButton.textContent = 'Save Vaccination';
-    }
-});
-
-approvedPetSelect.addEventListener('change', async () => {
-    updateSelectedPetInfo();
-    await loadVaccinationHistory(approvedPetSelect.value);
-});
-
-refreshApprovedPetsButton.addEventListener('click', loadApprovedPets);
-
-refreshHistoryButton.addEventListener('click', () => {
-    loadVaccinationHistory(approvedPetSelect.value);
-});
-
-administeredDateInput.max = localDateString();
-
-administeredDateInput.addEventListener('change', () => {
-    nextDueDateInput.min = administeredDateInput.value || '';
-});
+// Standalone "Vaccination Records" page removed; vaccinations are recorded
+// by scanning a pet QR code (qrVaccinationForm) instead.
 
 /* Session verification */
 
@@ -3401,10 +3279,28 @@ if (copyDeviceTokenButton) {
 })();
 
 
-/* SmartVet shared light/dark theme (System Settings > Appearance) */
+/* SmartVet light/dark theme (System Settings > Appearance).
+   Per-account + per-portal: clinic staff and owners no longer share a
+   single global theme, and different accounts don't affect each other. */
+/**
+ * Builds a per-account, per-portal localStorage key for the theme, namespaced
+ * by the signed-in account id (and role), defaulting safely when signed out.
+ */
+function smartvetThemeStorageKey(scope) {
+    let user = null;
+    try {
+        user = (window.SmartVetSession && SmartVetSession.getUser())
+            ? SmartVetSession.getUser() : null;
+    } catch (e) { user = null; }
+
+    const account = (user && (user.id || user._id || user.email)) || 'anonymous';
+    const role = (user && user.role) || 'unknown';
+    return 'smartvetTheme:' + scope + ':' + role + ':' + account;
+}
+
 /** Restores the persisted light/dark theme and wires the theme option buttons. */
 (function initializeClinicTheme() {
-    const storageKey = 'smartvetTheme';
+    const storageKey = smartvetThemeStorageKey('clinic');
     const optionButtons = Array.from(
         document.querySelectorAll('[data-theme-option]')
     );

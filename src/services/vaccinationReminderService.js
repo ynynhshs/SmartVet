@@ -3,6 +3,7 @@ const Pet = require('../models/Pet');
 const User = require('../models/User');
 const VaccinationRecord = require('../models/VaccinationRecord');
 const Notification = require('../models/Notification');
+const ClinicSettings = require('../models/ClinicSettings');
 const { sendPushToUser } = require('./pushService');
 
 const DAY_IN_MS = 24 * 60 * 60 * 1000;
@@ -43,10 +44,27 @@ function formatDateOnly(value) {
  * skipped and pushed.
  */
 async function generateVaccinationReminders() {
+    // Clinic System Settings: reminders can be disabled, and the "days before"
+    // window is configurable (default 7).
+    let reminderEnabled = true;
+    let reminderDaysBefore = REMINDER_WINDOW_DAYS;
+    try {
+        const settings = await ClinicSettings.getSettings();
+        reminderEnabled = settings.reminderEnabled !== false;
+        const days = Number(settings.reminderDaysBefore);
+        if (Number.isFinite(days) && days >= 0) reminderDaysBefore = days;
+    } catch (error) {
+        // Fall back to defaults if settings can't be read.
+    }
+
+    if (!reminderEnabled) {
+        return { scanned: 0, eligible: 0, created: 0, duplicates: 0, skipped: 0, pushed: 0, disabled: true };
+    }
+
     const now = new Date();
     const today = toUtcDateOnly(now);
     const windowEnd = new Date(
-        today.getTime() + REMINDER_WINDOW_DAYS * DAY_IN_MS
+        today.getTime() + reminderDaysBefore * DAY_IN_MS
     );
 
     const records = await VaccinationRecord.find({

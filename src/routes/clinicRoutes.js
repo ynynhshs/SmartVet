@@ -9,6 +9,7 @@ const Pet = require('../models/Pet');
 const VaccinationRecord = require('../models/VaccinationRecord');
 const AuditLog = require('../models/AuditLog');
 const User = require('../models/User');
+const ClinicSettings = require('../models/ClinicSettings');
 const { clinicDateString } = require('../utils/clinicDate');
 const { attachActors } = require('../services/actorService');
 
@@ -172,17 +173,28 @@ function generatePetCode() {
  * Veterinary area access check. Confirms the caller passed router-level
  * authentication and echoes the trusted user id, name and role.
  */
-router.get('/', (req, res) => {
-    res.status(200).json({
-        success: true,
-        area: 'clinic',
-        message: 'Veterinary personnel access verified.',
-        user: {
-            id: req.user.id,
-            fullName: req.user.fullName,
-            role: req.user.role
-        }
-    });
+router.get('/', async (req, res, next) => {
+    try {
+        let clinicName = '';
+        try {
+            const settings = await ClinicSettings.getSettings();
+            clinicName = settings.clinicName || '';
+        } catch (e) { /* default */ }
+
+        res.status(200).json({
+            success: true,
+            area: 'clinic',
+            message: 'Veterinary personnel access verified.',
+            clinicName,
+            user: {
+                id: req.user.id,
+                fullName: req.user.fullName,
+                role: req.user.role
+            }
+        });
+    } catch (error) {
+        next(error);
+    }
 });
 
 

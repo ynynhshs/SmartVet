@@ -8,6 +8,7 @@ const path = require('path');
 
 const User = require('../models/User');
 const VeterinaryUser = require('../models/VeterinaryUser');
+const ClinicSettings = require('../models/ClinicSettings');
 const {
     hashPassword,
     comparePassword,
@@ -75,7 +76,18 @@ function handleRegisterPhoto(req, res, next) {
 }
 
 const loginLimiter = rateLimit({
-    windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: true, legacyHeaders: false,
+    windowMs: 15 * 60 * 1000,
+    // Clinic System Settings: max password attempts per 15 minutes (default 10).
+    limit: async () => {
+        try {
+            const settings = await ClinicSettings.getSettings();
+            const n = Number(settings.maxLoginAttempts);
+            return Number.isFinite(n) && n >= 1 ? n : 10;
+        } catch (e) {
+            return 10;
+        }
+    },
+    standardHeaders: true, legacyHeaders: false,
     message: { success: false, message: 'Too many login attempts. Please try again later.' }
 });
 
@@ -198,8 +210,17 @@ router.post(
         }
 
         const email = req.body.email.trim().toLowerCase();
-        
+
         try {
+            // Clinic System Settings: can disable new pet owner self-registration.
+            const clinicSettings = await ClinicSettings.getSettings();
+            if (clinicSettings.allowOwnerRegistration === false) {
+                return res.status(403).json({
+                    success: false,
+                    message: 'New pet owner registration is currently disabled.'
+                });
+            }
+
             // Emails are unique across both sign-in collections, so an owner
             // cannot register an address that belongs to a staff account.
             const [existingUser, existingStaff] = await Promise.all([
@@ -352,6 +373,12 @@ router.post(
         const pin = req.body.pin;
 
         try {
+            // Clinic System Settings: owner PIN fast unlock can be disabled.
+            const clinicSettings = await ClinicSettings.getSettings();
+            if (clinicSettings.allowOwnerPinUnlock === false) {
+                return res.status(403).json({ success: false, message: 'Owner PIN unlock is disabled.' });
+            }
+
             const user = await User.findOne({ email }).select('+pinHash');
 
             // Answer with one generic message so the endpoint cannot be used to
@@ -427,6 +454,12 @@ router.post(
         const pin = req.body.pin;
 
         try {
+            // Clinic System Settings: owner PIN unlock can be disabled.
+            const clinicSettings = await ClinicSettings.getSettings();
+            if (clinicSettings.allowOwnerPinUnlock === false) {
+                return res.status(403).json({ success: false, message: 'Owner PIN unlock is disabled.' });
+            }
+
             const user = await User.findOne({ email }).select('+passwordHash +pinHash');
 
             const credentialsAreValid = user

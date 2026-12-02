@@ -119,6 +119,8 @@ function createAccessToken(user) {
     }
 
     const secret = getJwtSecret();
+    // Session timeout: JWT_EXPIRES_IN (set from clinic sessionTimeoutMinutes),
+    // seconds or a duration string; default 1h.
     const expiresIn = process.env.JWT_EXPIRES_IN || '1h';
 
     return jwt.sign(

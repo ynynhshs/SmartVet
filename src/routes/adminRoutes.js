@@ -882,6 +882,11 @@ router.put(
 
             const settings = await ClinicSettings.updateSettings(updates);
 
+            // Apply session timeout to subsequently issued tokens.
+            if (typeof settings.sessionTimeoutMinutes === 'number' && settings.sessionTimeoutMinutes > 0) {
+                process.env.JWT_EXPIRES_IN = String(settings.sessionTimeoutMinutes * 60);
+            }
+
             await writeAdminAudit(
                 req,
                 'SYSTEM_SETTINGS_UPDATED',

@@ -16,6 +16,7 @@ const { requireDeviceAuth } =
     require('../middleware/deviceAuthMiddleware');
 
 const Device = require('../models/Device');
+const ClinicSettings = require('../models/ClinicSettings');
 const { computeFeedTimeUtc } = require('../utils/scheduleTime');
 
 const router = express.Router();
@@ -529,6 +530,15 @@ router.post(
 
         try {
             const device = req.device;
+
+            // Clinic System Settings: can disable accepting IoT telemetry.
+            const settings = await ClinicSettings.getSettings();
+            if (settings.deviceTelemetryEnabled === false) {
+                return res.status(403).json({
+                    success: false,
+                    message: 'Device telemetry is disabled by clinic system settings.'
+                });
+            }
 
             // Only smart collars may submit activity readings.
             if (device.deviceType !== 'collar') {

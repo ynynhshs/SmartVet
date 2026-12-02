@@ -5,11 +5,13 @@ const { body, validationResult } = require('express-validator');
 
 const path = require('path');
 const multer = require('multer');
+const crypto = require('crypto');
 const cloudinary = require('cloudinary').v2;
 const { CloudinaryStorage } = require('multer-storage-cloudinary');
 
 const User = require('../models/User');
 const Pet = require('../models/Pet');
+const ClinicSettings = require('../models/ClinicSettings');
 const VaccinationRecord = require('../models/VaccinationRecord');
 const Notification = require('../models/Notification');
 const PushSubscription = require('../models/PushSubscription');
@@ -350,6 +352,12 @@ router.post(
         }
 
         try {
+            // Clinic System Settings: owner PIN unlock can be disabled.
+            const clinicSettings = await ClinicSettings.getSettings();
+            if (clinicSettings.allowOwnerPinUnlock === false) {
+                return res.status(403).json({ success: false, message: 'Owner PIN unlock is disabled.' });
+            }
+
             const user = await User.findById(req.user.id);
 
             if (!user || user.role !== 'owner') {
@@ -489,12 +497,31 @@ router.post('/pets', handlePetPhotoUpload, [
     }
 
     try {
+        // Clinic System Settings: requirePetVerification. When veterinary
+        // review is NOT required, auto-approve + issue Pet ID + QR.
+        const clinicSettings = await ClinicSettings.getSettings();
+        const requireVerification = clinicSettings.requirePetVerification !== false;
+
         const petData = {
             ownerUserId: req.user.id,
             name: req.body.name.trim(),
             species: req.body.species.trim().toLowerCase(),
-            registrationStatus: 'pending'
+            registrationStatus: requireVerification ? 'pending' : 'approved'
         };
+
+        if (!requireVerification) {
+            // Auto-approved: generate a unique Pet ID + QR identifier.
+            let assignedPetCode;
+            let attempts = 0;
+            do {
+                assignedPetCode = `PET-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+                attempts += 1;
+            } while (attempts < 5 && await Pet.exists({ petCode: assignedPetCode }));
+
+            petData.petCode = assignedPetCode;
+            petData.qrIdentifier = crypto.randomBytes(32).toString('hex');
+            petData.verifiedAt = new Date();
+        }
 
         if (req.file) {
             petData.photoFilename = req.file.path; // Cloudinary URL
@@ -512,7 +539,9 @@ router.post('/pets', handlePetPhotoUpload, [
 
         return res.status(201).json({
             success: true,
-            message: 'Pet registration submitted for veterinary review.',
+            message: requireVerification
+                ? 'Pet registration submitted for veterinary review.'
+                : 'Pet registration approved automatically.',
             pet: {
                 id: pet._id.toString(),
                 name: pet.name,
@@ -522,6 +551,7 @@ router.post('/pets', handlePetPhotoUpload, [
                 dateOfBirth: pet.dateOfBirth || null,
                 color: pet.color,
                 registrationStatus: pet.registrationStatus,
+                petCode: pet.petCode,
                 createdAt: pet.createdAt
             }
         });

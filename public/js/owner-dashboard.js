@@ -2297,13 +2297,31 @@ if (applyOwnerFeedingFiltersButton) {
 
 
 
-/* SmartVet shared light/dark theme */
+/* SmartVet light/dark theme.
+   Per-account + per-portal: owners no longer share a single global theme
+   with veterinary staff or with each other. */
 /**
- * Restores the light/dark theme from the `smartvetTheme` localStorage key and wires the theme option buttons.
+ * Builds a per-account, per-portal localStorage key for the theme, namespaced
+ * by the signed-in account id (and role), defaulting safely when signed out.
+ */
+function smartvetThemeStorageKey(scope) {
+    let user = null;
+    try {
+        user = (window.SmartVetSession && SmartVetSession.getUser())
+            ? SmartVetSession.getUser() : null;
+    } catch (e) { user = null; }
+
+    const account = (user && (user.id || user._id || user.email)) || 'anonymous';
+    const role = (user && user.role) || 'unknown';
+    return 'smartvetTheme:' + scope + ':' + role + ':' + account;
+}
+
+/**
+ * Restores the light/dark theme from a per-account localStorage key and wires the theme option buttons.
  * Selecting an option applies the theme, persists it and shows a confirmation message.
  */
 (function initializeOwnerTheme() {
-    const storageKey = 'smartvetTheme';
+    const storageKey = smartvetThemeStorageKey('owner');
     const themeMessage = document.getElementById('themeMessage');
     const optionButtons = Array.from(
         document.querySelectorAll('[data-theme-option]')
