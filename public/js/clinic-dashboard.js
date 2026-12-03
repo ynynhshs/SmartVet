@@ -4321,6 +4321,82 @@ function formatTime12h(hm) {
     return h + ':' + String(m).padStart(2, '0') + ' ' + ampm;
 }
 
+let feedingSchedulesCache = [];
+let feedingScheduleDayFilter = 'all';
+
+function scheduleTimeMinutes(s) {
+    const m = String((s && s.timeOfDay) || '').match(/^(\d{1,2}):(\d{2})/);
+    if (!m) return Infinity;
+    const hours = Number(m[1]);
+    const minutes = Number(m[2]);
+    if (!Number.isFinite(hours) || !Number.isFinite(minutes)) return Infinity;
+    return hours * 60 + minutes;
+}
+
+function compareSchedulesByTime(a, b) {
+    const aMin = scheduleTimeMinutes(a);
+    const bMin = scheduleTimeMinutes(b);
+    if (aMin === bMin) return String((a && a.timeOfDay) || '').localeCompare(String((b && b.timeOfDay) || ''));
+    if (aMin === Infinity) return 1;
+    if (bMin === Infinity) return -1;
+    return aMin - bMin;
+}
+
+function highlightNewSchedule(scheduleId) {
+    if (!scheduleId) return;
+    const container = document.getElementById('feedingSchedulesHistory');
+    if (!container) return;
+    const card = container.querySelector('.schedule-card[data-schedule-id="' + scheduleId + '"]');
+    if (!card) return;
+    card.classList.add('is-new-highlight');
+    setTimeout(() => card.classList.remove('is-new-highlight'), 1000);
+}
+
+function scheduleMatchesDayFilter(s) {
+    if (feedingScheduleDayFilter === 'all') return true;
+    const day = Number(feedingScheduleDayFilter);
+    const days = Array.isArray(s && s.daysOfWeek) ? s.daysOfWeek : [];
+    return days.map(Number).includes(day);
+}
+
+function renderFeedingSchedules() {
+    const container = document.getElementById('feedingSchedulesHistory');
+    if (!container) return;
+
+    if (!feedingSchedulesCache.length) {
+        const empty = document.createElement('div');
+        empty.className = 'schedule-empty';
+        addText(empty, 'p', 'No feeding schedules yet.', 'schedule-empty-title');
+        addText(empty, 'p', 'Create one above to start automatic feeding.', 'muted');
+        container.replaceChildren(empty);
+        return;
+    }
+
+    const schedules = feedingSchedulesCache
+        .filter(scheduleMatchesDayFilter)
+        .sort(compareSchedulesByTime);
+
+    const list = document.createElement('div');
+    list.className = 'feeding-schedules-list';
+
+    schedules.forEach((s) => list.appendChild(buildScheduleCard(s)));
+
+    const summary = document.createElement('p');
+    summary.className = 'muted schedule-count';
+    summary.textContent = `${schedules.length} schedule${schedules.length === 1 ? '' : 's'}` +
+        (schedules.length !== feedingSchedulesCache.length ? ` of ${feedingSchedulesCache.length}` : '');
+
+    if (!schedules.length) {
+        const empty = document.createElement('div');
+        empty.className = 'schedule-empty';
+        addText(empty, 'p', 'No schedules match this day filter.', 'schedule-empty-title');
+        container.replaceChildren(summary, empty);
+        return;
+    }
+
+    container.replaceChildren(summary, list);
+}
+
 // Load existing feeding schedules and render polished cards.
 async function loadFeedingSchedules() {
     const container = document.getElementById('feedingSchedulesHistory');
@@ -4333,26 +4409,8 @@ async function loadFeedingSchedules() {
     try {
         const data = await apiRequest('/api/clinic/feeding-schedules');
         const schedules = Array.isArray(data.schedules) ? data.schedules : [];
-
-        if (!schedules.length) {
-            const empty = document.createElement('div');
-            empty.className = 'schedule-empty';
-            addText(empty, 'p', 'No feeding schedules yet.', 'schedule-empty-title');
-            addText(empty, 'p', 'Create one above to start automatic feeding.', 'muted');
-            container.replaceChildren(empty);
-            return;
-        }
-
-        const list = document.createElement('div');
-        list.className = 'feeding-schedules-list';
-
-        schedules.forEach((s) => list.appendChild(buildScheduleCard(s)));
-
-        const summary = document.createElement('p');
-        summary.className = 'muted schedule-count';
-        summary.textContent = `${schedules.length} schedule${schedules.length === 1 ? '' : 's'}`;
-
-        container.replaceChildren(summary, list);
+        feedingSchedulesCache = schedules.slice();
+        renderFeedingSchedules();
     } catch (err) {
         addText(container, 'p', 'Failed to load feeding schedules: ' + (err.message || 'Unknown error'), 'error');
     } finally {
@@ -4490,7 +4548,8 @@ async function removeFeedingSchedule(scheduleId, card, label) {
 
     try {
         await apiRequest('/api/clinic/feeding-schedules/' + encodeURIComponent(scheduleId), { method: 'DELETE' });
-        if (card && card.parentNode) card.remove();
+        feedingSchedulesCache = feedingSchedulesCache.filter((s) => s && s.id !== scheduleId);
+        renderFeedingSchedules();
     } catch (err) {
         window.alert('Failed to remove schedule: ' + (err.message || 'Unknown error'));
     }
@@ -4537,7 +4596,11 @@ async function createFeedingSchedule() {
             || (data.schedule && data.schedule.petName)
             || 'unknown pet';
         // Refresh the list first, then show the confirmation so it isn't wiped.
+        feedingScheduleDayFilter = 'all';
+        const dayFilterEl = document.getElementById('feedingScheduleDayFilter');
+        if (dayFilterEl) dayFilterEl.value = 'all';
         await loadFeedingSchedules();
+        highlightNewSchedule(data.schedule && data.schedule.id);
         showMessage(document.getElementById('scheduleCreateMessage'), `Schedule created for ${petName} at ${timeOfDay} (${data.schedule?.feedTimeUtc || data.schedule?.timeOfDay}).`, 'success');
         // Also refresh the device/feeder options to pick up any updates.
         populateScheduleOptions();
@@ -4588,6 +4651,12 @@ async function requestScheduleTare() {
 
     const tareBtn = document.getElementById('scheduleTareBtn');
     if (tareBtn) tareBtn.addEventListener('click', requestScheduleTare);
+
+    const dayFilter = document.getElementById('feedingScheduleDayFilter');
+    if (dayFilter) dayFilter.addEventListener('change', () => {
+        feedingScheduleDayFilter = dayFilter.value;
+        renderFeedingSchedules();
+    });
 
     // Day presets.
     document.querySelectorAll('.day-presets [data-days]').forEach((chip) => {
