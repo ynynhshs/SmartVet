@@ -10,7 +10,9 @@ const VaccinationRecord = require('../models/VaccinationRecord');
 const AuditLog = require('../models/AuditLog');
 const User = require('../models/User');
 const ClinicSettings = require('../models/ClinicSettings');
+const ClinicUpdate = require('../models/ClinicUpdate');
 const { clinicDateString } = require('../utils/clinicDate');
+const { petAge } = require('../utils/petAge');
 const { attachActors } = require('../services/actorService');
 
 const {
@@ -697,6 +699,7 @@ router.get('/pets/pending', async (req, res, next) => {
                 breed: pet.breed,
                 sex: pet.sex,
                 dateOfBirth: pet.dateOfBirth || null,
+                age: petAge(pet),
                 color: pet.color,
                 hasPhoto: Boolean(pet.photoFilename && pet.photoContentType),
                 registrationStatus: pet.registrationStatus,
@@ -735,6 +738,7 @@ router.get('/pending-approvals', async (req, res, next) => {
                 breed: pet.breed || '',
                 sex: pet.sex || 'unknown',
                 dateOfBirth: pet.dateOfBirth || null,
+                age: petAge(pet),
                 color: pet.color || '',
                 registrationStatus: pet.registrationStatus,
                 submittedAt: pet.createdAt,
@@ -1084,7 +1088,7 @@ router.get('/pets/approved', async (req, res, next) => {
             registrationStatus: 'approved'
         })
             .select(
-                'petCode name species breed sex ownerUserId verifiedAt'
+                'petCode name species breed sex dateOfBirth createdAt ownerUserId verifiedAt'
             )
             .populate('ownerUserId', 'fullName email')
             .sort({ name: 1 })
@@ -1100,6 +1104,8 @@ router.get('/pets/approved', async (req, res, next) => {
                 species: pet.species,
                 breed: pet.breed,
                 sex: pet.sex,
+                dateOfBirth: pet.dateOfBirth || null,
+                age: petAge(pet),
                 owner: pet.ownerUserId
                     ? {
                         id: pet.ownerUserId._id.toString(),
@@ -1136,7 +1142,7 @@ router.get('/pets/qr/:identifier', async (req, res, next) => {
             registrationStatus: 'approved'
         })
             .select(
-                'petCode name species breed sex dateOfBirth color registrationStatus verifiedAt ownerUserId photoFilename photoContentType'
+                'petCode name species breed sex dateOfBirth color registrationStatus verifiedAt createdAt ownerUserId photoFilename photoContentType'
             )
             .populate(
                 'ownerUserId',
@@ -1161,6 +1167,7 @@ router.get('/pets/qr/:identifier', async (req, res, next) => {
                 breed: pet.breed,
                 sex: pet.sex,
                 dateOfBirth: pet.dateOfBirth || null,
+                age: petAge(pet),
                 color: pet.color,
                 registrationStatus: pet.registrationStatus,
                 verifiedAt: pet.verifiedAt || null,
@@ -1432,6 +1439,109 @@ router.get('/pets/:petId/vaccinations', async (req, res, next) => {
                     ? record.administeredBy.fullName
                     : 'Unknown',
                 createdAt: record.createdAt
+            }))
+        });
+    } catch (error) {
+        return next(error);
+    }
+});
+
+// POST /api/clinic/updates
+/**
+ * Veterinary staff leave a short clinic update ("vet note") for a pet's owner.
+ */
+router.post(
+    '/updates',
+    [
+        body('petId').isMongoId().withMessage('A valid pet ID is required.'),
+        body('message')
+            .isString().withMessage('Message must be text.')
+            .trim()
+            .isLength({ min: 1, max: 1000 }).withMessage('Message must be 1-1000 characters.')
+    ],
+    async (req, res, next) => {
+        const errors = validationResult(req);
+        if (!errors.isEmpty()) {
+            return res.status(400).json({
+                success: false,
+                message: 'Please correct the submitted information.',
+                errors: errors.array().map((error) => ({ field: error.path, message: error.msg }))
+            });
+        }
+
+        try {
+            const pet = await Pet.findById(req.body.petId)
+                .select('_id name ownerUserId').lean();
+
+            if (!pet) {
+                return res.status(404).json({ success: false, message: 'Pet not found.' });
+            }
+
+            const update = await ClinicUpdate.create({
+                petId: pet._id,
+                ownerUserId: pet.ownerUserId,
+                message: req.body.message,
+                createdBy: req.user.id
+            });
+
+            await AuditLog.create({
+                actorUserId: req.user.id,
+                source: 'user',
+                action: 'CLINIC_UPDATE_CREATED',
+                entityType: 'pet',
+                entityId: pet._id,
+                summary: `Left a clinic update for owner of pet ${pet.name}.`
+            });
+
+            return res.status(201).json({
+                success: true,
+                message: 'Clinic update sent to the pet owner.',
+                update: {
+                    id: update._id.toString(),
+                    petId: update.petId.toString(),
+                    message: update.message,
+                    createdAt: update.createdAt
+                }
+            });
+        } catch (error) {
+            return next(error);
+        }
+    }
+);
+
+// GET /api/clinic/updates
+/**
+ * List clinic updates for veterinary staff, newest first; optional petId filter.
+ */
+router.get('/updates', async (req, res, next) => {
+    try {
+        const filter = {};
+
+        if (req.query.petId !== undefined) {
+            if (typeof req.query.petId !== 'string' || !mongoose.isValidObjectId(req.query.petId)) {
+                return res.status(400).json({ success: false, message: 'A valid pet ID is required.' });
+            }
+            filter.petId = req.query.petId;
+        }
+
+        const updates = await ClinicUpdate.find(filter)
+            .populate('petId', 'name species')
+            .sort({ createdAt: -1 })
+            .limit(50)
+            .lean();
+
+        return res.status(200).json({
+            success: true,
+            count: updates.length,
+            updates: updates.map((update) => ({
+                id: update._id.toString(),
+                pet: update.petId ? {
+                    id: update.petId._id.toString(),
+                    name: update.petId.name,
+                    species: update.petId.species
+                } : null,
+                message: update.message,
+                createdAt: update.createdAt
             }))
         });
     } catch (error) {

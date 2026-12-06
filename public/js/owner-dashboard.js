@@ -167,9 +167,153 @@ if (petPhotoInput && petPhotoPreviewContainer && petPhotoPreview && petPhotoFile
     if (registrationForm) {
         registrationForm.addEventListener('reset', () => {
             clearPetPhotoPreview();
+            // Reset clears field values after this handler runs; recalc next tick.
+            window.setTimeout(updateRegistrationAgeField, 0);
         });
     }
 }
+
+/* ------------------------------------------------------------------ *
+ * Pet age (read-only, automatically calculated from date of birth)   *
+ * Mirrors src/utils/petAge.js on the server.                         *
+ * ------------------------------------------------------------------ */
+
+/** Parses a `YYYY-MM-DD` calendar string into numeric parts, or null. */
+function parseCalendarDateParts(value) {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value || '').trim());
+
+    if (!match) {
+        return null;
+    }
+
+    return {
+        year: Number(match[1]),
+        month: Number(match[2]),
+        day: Number(match[3])
+    };
+}
+
+/** Today's calendar date in the browser as `YYYY-MM-DD`. */
+function todayCalendarString() {
+    const now = new Date();
+    const year = now.getFullYear();
+    const month = String(now.getMonth() + 1).padStart(2, '0');
+    const day = String(now.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+}
+
+/**
+ * Full years between a `YYYY-MM-DD` date of birth and a `YYYY-MM-DD` reference
+ * date (defaults to today). Returns null when the date is missing or invalid.
+ */
+function calculatePetAge(dateOfBirth, referenceValue) {
+    const birth = parseCalendarDateParts(dateOfBirth);
+
+    if (!birth) {
+        return null;
+    }
+
+    const reference = parseCalendarDateParts(referenceValue || todayCalendarString());
+
+    if (!reference) {
+        return null;
+    }
+
+    let years = reference.year - birth.year;
+
+    if (
+        reference.month < birth.month ||
+        (reference.month === birth.month && reference.day < birth.day)
+    ) {
+        years -= 1;
+    }
+
+    return years < 0 ? null : years;
+}
+
+/** Human-readable age label, singular/plural aware. */
+function formatPetAge(age, fallback = 'Not provided') {
+    if (age === null || age === undefined || Number.isNaN(Number(age))) {
+        return fallback;
+    }
+
+    const years = Number(age);
+    return `${years} ${years === 1 ? 'year' : 'years'}`;
+}
+
+/** `YYYY-MM-DD` slice from a stored ISO date, or ''. */
+function calendarSlice(value) {
+    return value ? String(value).slice(0, 10) : '';
+}
+
+// Clinic timezone used for calendar days (matches the server default).
+const PET_AGE_TIMEZONE = 'Asia/Manila';
+
+/** Formats an instant as `YYYY-MM-DD` in the clinic timezone. */
+function clinicCalendarString(value) {
+    const date = value instanceof Date ? value : new Date(value);
+
+    if (Number.isNaN(date.getTime())) {
+        return '';
+    }
+
+    const parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: PET_AGE_TIMEZONE,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit'
+    }).formatToParts(date);
+
+    const map = {};
+    parts.forEach((part) => { if (part.type !== 'literal') map[part.type] = part.value; });
+
+    return `${map.year}-${map.month}-${map.day}`;
+}
+
+/** Reference date used for a registered pet's age: its registration date. */
+function petRegistrationCalendarString(pet) {
+    return clinicCalendarString(pet && pet.createdAt) || todayCalendarString();
+}
+
+/** Best-known integer age for a pet (server value, else recomputed). */
+function petAgeYears(pet) {
+    if (!pet) return null;
+
+    if (pet.age !== undefined && pet.age !== null && !Number.isNaN(Number(pet.age))) {
+        return Number(pet.age);
+    }
+
+    const dob = calendarSlice(pet.dateOfBirth);
+    if (!dob) return null;
+
+    return calculatePetAge(dob, petRegistrationCalendarString(pet));
+}
+
+/* --- Registration form: read-only Age field --- */
+const registrationDateOfBirthInput = document.getElementById('dateOfBirth');
+const petAgeInput = document.getElementById('petAge');
+
+/** Recalculates the read-only age field in the pet registration form. */
+function updateRegistrationAgeField() {
+    if (!petAgeInput) return;
+
+    const age = calculatePetAge(
+        registrationDateOfBirthInput ? registrationDateOfBirthInput.value : '',
+        todayCalendarString()
+    );
+
+    petAgeInput.value = age === null ? '' : String(age);
+    petAgeInput.classList.toggle('has-value', age !== null);
+}
+
+if (registrationDateOfBirthInput) {
+    // Cannot pick a future date of birth (age would be unknown).
+    registrationDateOfBirthInput.max = todayCalendarString();
+    registrationDateOfBirthInput.addEventListener('input', updateRegistrationAgeField);
+    registrationDateOfBirthInput.addEventListener('change', updateRegistrationAgeField);
+}
+
+updateRegistrationAgeField();
 
 
 // Sidebar & View Navigation Logic
@@ -271,9 +415,31 @@ if (settingsGroupToggle) {
     });
 }
 
+/** Opens Activity Monitoring: loads pet options, attaches the stream and fetches records. */
+async function openOwnerActivityView() {
+    if (ownerActivityPetFilter?.dataset.loaded !== 'true') {
+        await loadOwnerActivityPetOptions();
+    }
+
+    // Attach the stream before the first fetch so a reading arriving in
+    // between the two cannot be missed.
+    connectOwnerActivityStream();
+    startOwnerActivitySync();
+    await loadOwnerActivityRecords();
+}
+
 document.querySelectorAll('.quick-action').forEach((button) => {
     button.addEventListener('click', () => {
-        switchView(button.dataset.viewTarget);
+        const target = button.dataset.viewTarget;
+
+        switchView(target);
+
+        // Load data for quick actions that map to lazily-loaded views.
+        if (target === 'activity') {
+            void openOwnerActivityView();
+        } else if (target === 'feeding') {
+            void loadOwnerFeedingEvents();
+        }
     });
 });
 
@@ -799,7 +965,23 @@ function createPetCard(pet) {
         addDetailItem('Date of Birth', pet.dateOfBirth.slice(0, 10));
     }
 
+    // Read-only age, automatically calculated from date of birth.
+    addDetailItem('Age', formatPetAge(petAgeYears(pet)));
+
     cardBack.appendChild(detailsGrid);
+
+    // Update pet information.
+    const editButton = document.createElement('button');
+    editButton.type = 'button';
+    editButton.className = 'secondary-button pet-edit-button';
+    editButton.innerHTML =
+        '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"></path></svg>' +
+        '<span>Update pet information</span>';
+    editButton.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openEditPetDialog(pet);
+    });
+    cardBack.appendChild(editButton);
 
     if (pet.registrationStatus === 'approved') {
         const petCodeWrapper = document.createElement('div');
@@ -1348,6 +1530,9 @@ function showNewActivityNotice(record) {
  * keep the shown/total summary in sync. Duplicate pushes are ignored.
  */
 function applyLiveActivityRecord(record) {
+    // Keep the live "Current Status" dashboard widget in sync.
+    updateLivePetStatusWidget(record);
+
     if (!ownerActivityRecordsList || !record?.id) return;
 
     const alreadyShown = Array.from(
@@ -1935,6 +2120,14 @@ async function loadPets() {
             });
         }
 
+        // Refresh the pet snapshot row + live widgets.
+        ownerPets = pets;
+        if (!selectedPetId || !ownerPets.some((pet) => pet.id === selectedPetId)) {
+            selectedPetId = ownerPets.length > 0 ? ownerPets[0].id : null;
+        }
+        renderPetSnapshotRow();
+        void refreshPeaceOfMindWidgets();
+
         showMessage(petsMessage, `${count} pet record(s) found.`, 'success');
     } catch (error) {
         showMessage(petsMessage, error.message, 'error');
@@ -1968,6 +2161,9 @@ async function verifyOwner() {
 
         await Promise.all([loadPets(), loadNotifications()]);
         void refreshPushStatus();
+
+        // Live widgets: subscribe to collar activity from the start.
+        connectOwnerActivityStream();
     } catch (error) {
         showMessage(dashboardMessage, error.message, 'error');
     }
@@ -2040,8 +2236,259 @@ registrationForm.addEventListener('submit', async (event) => {
     }
 });
 
-resetFormButton.addEventListener('click', () => { showMessage(registrationMessage, ''); });
+resetFormButton.addEventListener('click', () => {
+    showMessage(registrationMessage, '');
+    window.setTimeout(updateRegistrationAgeField, 0);
+});
 refreshPetsButton.addEventListener('click', loadPets);
+
+/* ------------------------------------------------------------------ *
+ * Update pet information (edit dialog for a registered pet)          *
+ * ------------------------------------------------------------------ */
+const editPetDialog = document.getElementById('editPetDialog');
+const editPetForm = document.getElementById('editPetForm');
+const editPetMessage = document.getElementById('editPetMessage');
+const editPetId = document.getElementById('editPetId');
+const editPetName = document.getElementById('editPetName');
+const editPetSpecies = document.getElementById('editPetSpecies');
+const editPetBreed = document.getElementById('editPetBreed');
+const editPetSex = document.getElementById('editPetSex');
+const editPetDob = document.getElementById('editPetDob');
+const editPetAge = document.getElementById('editPetAge');
+const editPetColor = document.getElementById('editPetColor');
+const savePetButton = document.getElementById('savePetButton');
+const editPetPhoto = document.getElementById('editPetPhoto');
+const editPetRemovePhoto = document.getElementById('editPetRemovePhoto');
+const editPetRemovePhotoLabel = document.getElementById('editPetRemovePhotoLabel');
+const editPetCurrentPhoto = document.getElementById('editPetCurrentPhoto');
+const editPetPhotoPlaceholder = document.getElementById('editPetPhotoPlaceholder');
+const editPetPhotoPreview = document.getElementById('editPetPhotoPreview');
+
+// Object URLs for transient photo previews in the edit dialog.
+let editPetPhotoPreviewUrl = null;
+let editPetCurrentPhotoUrl = null;
+
+// Registration date used as the age reference for a registered pet.
+let editPetRegistrationCalendar = todayCalendarString();
+
+/** Recalculates the read-only age field inside the edit dialog. */
+function updateEditPetAge() {
+    if (!editPetAge) return;
+
+    const age = calculatePetAge(
+        editPetDob ? editPetDob.value : '',
+        editPetRegistrationCalendar
+    );
+
+    editPetAge.value = age === null ? '' : String(age);
+    editPetAge.classList.toggle('has-value', age !== null);
+}
+
+if (editPetDob) {
+    editPetDob.max = todayCalendarString();
+    editPetDob.addEventListener('input', updateEditPetAge);
+    editPetDob.addEventListener('change', updateEditPetAge);
+}
+
+/** Opens the edit dialog pre-filled with a registered pet's details. */
+function openEditPetDialog(pet) {
+    if (!editPetDialog || !editPetForm || !pet) return;
+
+    editPetRegistrationCalendar = petRegistrationCalendarString(pet);
+
+    editPetId.value = pet.id || '';
+    editPetName.value = pet.name || '';
+    editPetSpecies.value = pet.species || '';
+    editPetBreed.value = pet.breed || '';
+    editPetSex.value = pet.sex || 'unknown';
+    editPetDob.value = calendarSlice(pet.dateOfBirth);
+    editPetColor.value = pet.color || '';
+
+    // Reset photo controls.
+    resetEditPetPhotoControls();
+    loadEditPetCurrentPhoto(pet);
+
+    updateEditPetAge();
+    showMessage(editPetMessage, '');
+
+    if (typeof editPetDialog.showModal === 'function') {
+        editPetDialog.showModal();
+    } else {
+        editPetDialog.setAttribute('open', '');
+    }
+}
+
+function closeEditPetDialog() {
+    if (!editPetDialog) return;
+
+    resetEditPetPhotoControls();
+    revokeEditPetCurrentPhoto();
+
+    if (typeof editPetDialog.close === 'function') {
+        editPetDialog.close();
+    } else {
+        editPetDialog.removeAttribute('open');
+    }
+}
+
+/* --- Edit dialog: pet photo --- */
+
+/** Revokes any transient object URL used for the "new photo" preview. */
+function revokeEditPetPhotoPreview() {
+    if (editPetPhotoPreviewUrl) {
+        URL.revokeObjectURL(editPetPhotoPreviewUrl);
+        editPetPhotoPreviewUrl = null;
+    }
+
+    if (editPetPhotoPreview) {
+        editPetPhotoPreview.removeAttribute('src');
+        editPetPhotoPreview.hidden = true;
+    }
+}
+
+/** Revokes the object URL used for the current-photo thumbnail. */
+function revokeEditPetCurrentPhoto() {
+    if (editPetCurrentPhotoUrl) {
+        URL.revokeObjectURL(editPetCurrentPhotoUrl);
+        editPetCurrentPhotoUrl = null;
+    }
+}
+
+/** Clears the file picker, remove checkbox, previews and current-photo slot. */
+function resetEditPetPhotoControls() {
+    if (editPetPhoto) editPetPhoto.value = '';
+    if (editPetRemovePhoto) editPetRemovePhoto.checked = false;
+
+    revokeEditPetPhotoPreview();
+
+    if (editPetCurrentPhoto) {
+        editPetCurrentPhoto.hidden = true;
+        editPetCurrentPhoto.removeAttribute('src');
+    }
+    if (editPetPhotoPlaceholder) editPetPhotoPlaceholder.hidden = false;
+}
+
+/** Loads the pet's current photo into the edit dialog thumbnail (authenticated). */
+async function loadEditPetCurrentPhoto(pet) {
+    revokeEditPetCurrentPhoto();
+
+    if (!pet || !pet.hasPhoto || !pet.id || !editPetCurrentPhoto) {
+        return;
+    }
+
+    try {
+        const response = await fetch(`/api/owner/pets/${encodeURIComponent(pet.id)}/photo`, {
+            headers: { Accept: 'image/jpeg, image/png, image/webp', Authorization: `Bearer ${token}` }
+        });
+
+        if (!response.ok) throw new Error('Unable to load pet photo.');
+
+        const blob = await response.blob();
+        const url = URL.createObjectURL(blob);
+        editPetCurrentPhotoUrl = url;
+        editPetCurrentPhoto.src = url;
+        editPetCurrentPhoto.hidden = false;
+        if (editPetPhotoPlaceholder) editPetPhotoPlaceholder.hidden = true;
+    } catch {
+        editPetCurrentPhoto.hidden = true;
+        if (editPetPhotoPlaceholder) editPetPhotoPlaceholder.hidden = false;
+    }
+}
+
+if (editPetPhoto) {
+    editPetPhoto.addEventListener('change', () => {
+        revokeEditPetPhotoPreview();
+
+        const file = editPetPhoto.files && editPetPhoto.files[0];
+        if (!file) return;
+
+        const allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
+        if (!allowedTypes.includes(file.type)) {
+            editPetPhoto.value = '';
+            showMessage(editPetMessage, 'Choose a JPG, PNG, or WebP image.', 'error');
+            return;
+        }
+        if (file.size > 5 * 1024 * 1024) {
+            editPetPhoto.value = '';
+            showMessage(editPetMessage, 'The pet photo must be 5 MB or smaller.', 'error');
+            return;
+        }
+
+        // A chosen replacement photo cancels any pending removal.
+        if (editPetRemovePhoto) editPetRemovePhoto.checked = false;
+
+        if (editPetPhotoPreview) {
+            editPetPhotoPreviewUrl = URL.createObjectURL(file);
+            editPetPhotoPreview.src = editPetPhotoPreviewUrl;
+            editPetPhotoPreview.hidden = false;
+        }
+
+        showMessage(editPetMessage, '');
+    });
+}
+
+document.getElementById('editPetCloseButton')?.addEventListener('click', closeEditPetDialog);
+document.getElementById('editPetCancelButton')?.addEventListener('click', closeEditPetDialog);
+
+// Close on backdrop click.
+editPetDialog?.addEventListener('click', (event) => {
+    if (event.target === editPetDialog) closeEditPetDialog();
+});
+
+editPetForm?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+
+    const petId = editPetId.value;
+    if (!petId) return;
+
+    if (!editPetName.value.trim()) {
+        showMessage(editPetMessage, 'Pet name is required.', 'error');
+        return;
+    }
+
+    if (!editPetSpecies.value) {
+        showMessage(editPetMessage, 'Please select a species.', 'error');
+        return;
+    }
+
+    // Multipart form data so a replacement photo can be sent alongside fields.
+    const formData = new FormData();
+    formData.append('name', editPetName.value.trim());
+    formData.append('species', editPetSpecies.value);
+    formData.append('breed', editPetBreed.value.trim());
+    formData.append('sex', editPetSex.value || 'unknown');
+    // Empty string clears the date of birth (and therefore the age).
+    formData.append('dateOfBirth', editPetDob.value || '');
+    formData.append('color', editPetColor.value.trim());
+
+    const photoFile = editPetPhoto && editPetPhoto.files ? editPetPhoto.files[0] : null;
+
+    if (photoFile) {
+        formData.append('petPhoto', photoFile);
+    } else if (editPetRemovePhoto && editPetRemovePhoto.checked) {
+        formData.append('removePhoto', 'true');
+    }
+
+    if (savePetButton) savePetButton.disabled = true;
+    showMessage(editPetMessage, 'Saving changes...');
+
+    try {
+        const data = await apiRequest(`/api/owner/pets/${encodeURIComponent(petId)}`, {
+            method: 'PATCH',
+            body: formData
+        });
+
+        showMessage(editPetMessage, data.message || 'Pet information updated successfully.', 'success');
+        closeEditPetDialog();
+        await loadPets();
+        showMessage(petsMessage, data.message || 'Pet information updated successfully.', 'success');
+    } catch (error) {
+        showMessage(editPetMessage, error.message, 'error');
+    } finally {
+        if (savePetButton) savePetButton.disabled = false;
+    }
+});
+
 refreshNotificationsButton.addEventListener('click', loadNotifications);
 
 
@@ -2135,16 +2582,8 @@ const ownerActivityNavButton = document.querySelector(
 );
 
 if (ownerActivityNavButton) {
-    ownerActivityNavButton.addEventListener('click', async () => {
-        if (ownerActivityPetFilter?.dataset.loaded !== 'true') {
-            await loadOwnerActivityPetOptions();
-        }
-
-        // Attach the stream before the first fetch so a reading arriving in
-        // between the two cannot be missed.
-        connectOwnerActivityStream();
-        startOwnerActivitySync();
-        await loadOwnerActivityRecords();
+    ownerActivityNavButton.addEventListener('click', () => {
+        void openOwnerActivityView();
     });
 }
 
@@ -2976,6 +3415,488 @@ if (forgotPinForm) {
             resetPinButton.disabled = false;
             resetPinButton.textContent = originalLabel;
         }
+    });
+}
+
+/* ------------------------------------------------------------------ *
+ * Pet Snapshot row + live "Peace of Mind" widgets                     *
+ * ------------------------------------------------------------------ */
+
+const petSnapshotRow = document.getElementById('petSnapshotRow');
+const digitalPetPassQr = document.getElementById('digitalPetPassQr');
+const digitalPetPassPlaceholder = document.getElementById('digitalPetPassPlaceholder');
+const digitalPetPassCaption = document.getElementById('digitalPetPassCaption');
+const livePetStatusCard = document.getElementById('livePetStatusCard');
+const livePetStatusText = document.getElementById('livePetStatusText');
+const livePetStatusMeta = document.getElementById('livePetStatusMeta');
+const nextScheduledMealText = document.getElementById('nextScheduledMealText');
+const nextScheduledMealMeta = document.getElementById('nextScheduledMealMeta');
+const recentFeedingList = document.getElementById('recentFeedingList');
+const recentFeedingHistoryList = document.getElementById('recentFeedingHistoryList');
+const feedNowButton = document.getElementById('feedNowButton');
+const feedNowMessage = document.getElementById('feedNowMessage');
+const vetNotesList = document.getElementById('vetNotesList');
+
+let ownerPets = [];
+let selectedPetId = null;
+let lastLiveMeasuredAt = null;
+
+/** Currently selected pet from the snapshot row, or null. */
+function selectedPet() {
+    return ownerPets.find((pet) => pet.id === selectedPetId) || null;
+}
+
+/** Load a pet's profile photo into an <img> using the authenticated endpoint. */
+function loadSnapshotPhoto(pet, imgEl) {
+    if (!pet.hasPhoto || !pet.id) return;
+
+    fetch(`/api/owner/pets/${encodeURIComponent(pet.id)}/photo`, {
+        headers: {
+            Accept: 'image/jpeg, image/png, image/webp',
+            Authorization: `Bearer ${token}`
+        }
+    })
+        .then((response) => {
+            if (!response.ok) throw new Error('Unable to load pet photo.');
+            return response.blob();
+        })
+        .then((blob) => {
+            const imageUrl = URL.createObjectURL(blob);
+            imgEl.src = imageUrl;
+            imgEl.addEventListener('load', () => URL.revokeObjectURL(imageUrl), { once: true });
+            imgEl.classList.add('has-photo');
+        })
+        .catch(() => {});
+}
+
+/** Render the row of circular pet pictures; tapping one re-scopes every widget. */
+function renderPetSnapshotRow() {
+    if (!petSnapshotRow) return;
+
+    petSnapshotRow.replaceChildren();
+
+    if (ownerPets.length === 0) {
+        const empty = document.createElement('p');
+        empty.className = 'muted pet-snapshot-empty';
+        empty.textContent = 'Register a pet to see live care widgets.';
+        petSnapshotRow.appendChild(empty);
+        return;
+    }
+
+    ownerPets.forEach((pet) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'pet-snapshot-item';
+        button.setAttribute('role', 'option');
+        button.dataset.petId = pet.id;
+        button.setAttribute('aria-selected', String(pet.id === selectedPetId));
+        button.classList.toggle('is-selected', pet.id === selectedPetId);
+        button.title = pet.name || 'Pet';
+
+        const avatar = document.createElement('span');
+        avatar.className = 'pet-snapshot-avatar';
+        avatar.setAttribute('aria-hidden', 'true');
+
+        const initial = document.createElement('span');
+        initial.className = 'pet-snapshot-initial';
+        initial.textContent = (pet.name || '?').trim().charAt(0).toUpperCase() || '?';
+        avatar.appendChild(initial);
+
+        const img = document.createElement('img');
+        img.className = 'pet-snapshot-img';
+        img.alt = '';
+        avatar.appendChild(img);
+        loadSnapshotPhoto(pet, img);
+
+        const name = document.createElement('span');
+        name.className = 'pet-snapshot-name';
+        name.textContent = pet.name || 'Unnamed pet';
+
+        button.appendChild(avatar);
+        button.appendChild(name);
+
+        button.addEventListener('click', () => selectPet(pet.id));
+
+        petSnapshotRow.appendChild(button);
+    });
+}
+
+/** Select a pet in the snapshot row and refresh every widget for it. */
+function selectPet(petId) {
+    if (selectedPetId === petId) return;
+    selectedPetId = petId;
+    lastLiveMeasuredAt = null;
+    renderPetSnapshotRow();
+    void refreshPeaceOfMindWidgets();
+}
+
+/** Refresh all live widgets for the currently selected pet. */
+async function refreshPeaceOfMindWidgets() {
+    await Promise.allSettled([
+        refreshDigitalPetPass(),
+        refreshLivePetStatus(),
+        refreshNextScheduledMeal(),
+        refreshRecentFeeding(),
+        refreshVetNotes()
+    ]);
+}
+
+/* --- Digital Pet Pass --- */
+
+/** Show the selected pet's QR code (scan to pull up records at the clinic). */
+async function refreshDigitalPetPass() {
+    if (!digitalPetPassQr) return;
+
+    const pet = selectedPet();
+    const petId = pet ? pet.id : null;
+
+    digitalPetPassQr.hidden = true;
+    digitalPetPassQr.removeAttribute('src');
+    if (digitalPetPassPlaceholder) digitalPetPassPlaceholder.hidden = false;
+
+    const label = pet ? `Digital Pet Pass for ${pet.name}` : 'Digital Pet Pass';
+    if (digitalPetPassCaption) {
+        digitalPetPassCaption.textContent = pet
+            ? `Scan ${pet.name}'s pass to pull up pet records`
+            : 'Scan to pull up pet records';
+    }
+
+    // QR identification is issued once a pet is approved.
+    if (!petId || pet.registrationStatus !== 'approved') {
+        if (digitalPetPassCaption) {
+            digitalPetPassCaption.textContent = pet
+                ? `${label} — available once registration is approved`
+                : 'Scan to pull up pet records';
+        }
+        return;
+    }
+
+    try {
+        const data = await apiRequest(`/api/owner/pets/${encodeURIComponent(petId)}/qr-image`);
+        if (!data.qrCodeImage) throw new Error('No QR image returned.');
+        // The pet may have changed while the request was in flight.
+        if (petId !== selectedPetId) return;
+        digitalPetPassQr.src = data.qrCodeImage;
+        digitalPetPassQr.alt = `${label} QR code`;
+        digitalPetPassQr.hidden = false;
+        if (digitalPetPassPlaceholder) digitalPetPassPlaceholder.hidden = true;
+    } catch (error) {
+        if (digitalPetPassCaption) {
+            digitalPetPassCaption.textContent = error.message || 'Unable to load pet pass.';
+        }
+    }
+}
+
+/* --- Live pet status --- */
+
+const LIVE_STATUS_LABELS = {
+    walking: 'Active',
+    running: 'Active',
+    resting: 'Resting',
+    sleeping: 'Sleeping',
+    inactive: 'Inactive',
+    unknown: 'Unknown'
+};
+
+/** Normalized CSS/status key for an activity classification. */
+function liveStatusKey(activity) {
+    if (activity === 'walking' || activity === 'running') return 'active';
+    if (activity === 'sleeping' || activity === 'resting' || activity === 'inactive') return activity;
+    return 'unknown';
+}
+
+/** Human label for an activity classification. */
+function liveStatusLabel(activity) {
+    return LIVE_STATUS_LABELS[activity] || 'Unknown';
+}
+
+/** Update the live widget with one collar reading. */
+function updateLivePetStatusWidget(record) {
+    if (!livePetStatusText || !record) return;
+
+    const petId = record.pet?.id || record.petId || null;
+    if (selectedPetId && petId && petId !== selectedPetId) return;
+
+    setLivePetStatus(record.activity, record.measuredAt);
+}
+
+/** Render the current status + last-seen line. */
+function setLivePetStatus(activity, measuredAt) {
+    if (!livePetStatusText) return;
+
+    const key = liveStatusKey(activity);
+    livePetStatusText.textContent = liveStatusLabel(activity);
+    livePetStatusText.dataset.status = key;
+    if (livePetStatusCard) livePetStatusCard.dataset.status = key;
+
+    if (measuredAt) {
+        const measured = new Date(measuredAt);
+        if (!Number.isNaN(measured.getTime())) lastLiveMeasuredAt = measured;
+    }
+
+    if (livePetStatusMeta) {
+        livePetStatusMeta.textContent = measuredAt
+            ? `Updated ${formatOwnerFeedingTimestamp(measuredAt)}`
+            : 'Waiting for collar activity…';
+    }
+}
+
+/** Fetch the newest collar reading for the selected pet. */
+async function refreshLivePetStatus() {
+    if (!livePetStatusText) return;
+
+    const pet = selectedPet();
+    if (!pet) {
+        setLivePetStatus('unknown', null);
+        return;
+    }
+
+    try {
+        const data = await apiRequest(
+            `/api/owner/activity-records?petId=${encodeURIComponent(pet.id)}&limit=1`
+        );
+        const record = Array.isArray(data.records) ? data.records[0] : null;
+
+        // A newer live reading may have landed meanwhile; don't overwrite it
+        // with this (possibly staler) response.
+        if (record) {
+            if (!lastLiveMeasuredAt || new Date(record.measuredAt) >= lastLiveMeasuredAt) {
+                setLivePetStatus(record.activity, record.measuredAt);
+            }
+        } else if (!lastLiveMeasuredAt) {
+            setLivePetStatus('unknown', null);
+        }
+    } catch (error) {
+        if (livePetStatusMeta) livePetStatusMeta.textContent = error.message || 'Unable to load activity.';
+    }
+}
+
+/* --- Next Scheduled Meal (read-only) --- */
+
+const FEED_DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+/** Format an ISO instant as "Today at 5:00 PM" / "Tomorrow at 8:00 AM" / "Sunday at 8:00 AM". */
+function formatNextMeal(value) {
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return '—';
+
+    const time = date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+
+    const now = new Date();
+    const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    const dayDiff = Math.round((startOfDay(date) - startOfDay(now)) / 86400000);
+
+    if (dayDiff === 0) return `Today at ${time}`;
+    if (dayDiff === 1) return `Tomorrow at ${time}`;
+    if (dayDiff < 7) return `${FEED_DAY_NAMES[date.getDay()]} at ${time}`;
+
+    return `${date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} at ${time}`;
+}
+
+/** Show when the clinic plans to feed the pet next. Read-only. */
+async function refreshNextScheduledMeal() {
+    if (!nextScheduledMealText) return;
+
+    const pet = selectedPet();
+    nextScheduledMealText.textContent = '—';
+    if (nextScheduledMealMeta) nextScheduledMealMeta.textContent = 'No clinic feeding schedule yet';
+
+    if (!pet) return;
+
+    try {
+        const data = await apiRequest(
+            `/api/owner/feeding-schedules?petId=${encodeURIComponent(pet.id)}`
+        );
+        const schedules = Array.isArray(data.schedules) ? data.schedules : [];
+        const next = schedules.find((schedule) => schedule.nextFeedAt);
+
+        if (!next) {
+            nextScheduledMealText.textContent = 'Not scheduled';
+            if (nextScheduledMealMeta) nextScheduledMealMeta.textContent = 'No clinic feeding schedule yet';
+            return;
+        }
+
+        nextScheduledMealText.textContent = formatNextMeal(next.nextFeedAt);
+        if (nextScheduledMealMeta) {
+            const amount = next.amountGrams !== undefined && next.amountGrams !== null
+                ? `${next.amountGrams} g`
+                : 'amount set by clinic';
+            nextScheduledMealMeta.textContent = `${amount} · scheduled by clinic`;
+        }
+    } catch (error) {
+        nextScheduledMealText.textContent = '—';
+        if (nextScheduledMealMeta) nextScheduledMealMeta.textContent = error.message || 'Unable to load schedule.';
+    }
+}
+
+/* --- Recent feeding --- */
+
+/** Format a feed timestamp: "Today 8:00 AM", "Yesterday 5:00 PM", or "Dec 6 8:00 AM". */
+function formatFeedTimelineTime(value) {
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return 'Not recorded';
+
+    const time = date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+    const now = new Date();
+    const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    const dayDiff = Math.round((startOfDay(date) - startOfDay(now)) / 86400000);
+
+    if (dayDiff === 0) return `Today ${time}`;
+    if (dayDiff === -1) return `Yesterday ${time}`;
+
+    return `${date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} ${time}`;
+}
+
+/** One timeline row "Today 8:00 AM - 50g". */
+function renderFeedingTimeline(container, events, emptyText) {
+    if (!container) return;
+
+    container.replaceChildren();
+
+    if (events.length === 0) {
+        const empty = document.createElement('li');
+        empty.className = 'feeding-timeline-item muted';
+        empty.textContent = emptyText;
+        container.appendChild(empty);
+        return;
+    }
+
+    events.forEach((event) => {
+        const item = document.createElement('li');
+        item.className = 'feeding-timeline-item';
+
+        const time = document.createElement('span');
+        time.className = 'feeding-timeline-time';
+        time.textContent = formatFeedTimelineTime(event.startedAt || event.completedAt);
+
+        const amount = event.dispensedGrams !== undefined && event.dispensedGrams !== null
+            ? event.dispensedGrams
+            : event.requestedGrams;
+        const grams = document.createElement('span');
+        grams.className = 'feeding-timeline-grams';
+        grams.textContent = amount !== undefined && amount !== null ? `${amount} g` : '—';
+
+        item.appendChild(time);
+        item.appendChild(grams);
+        container.appendChild(item);
+    });
+}
+
+/** Fetch feeding events for the selected pet; render last-2 and last-3 views. */
+async function refreshRecentFeeding() {
+    if (!recentFeedingList && !recentFeedingHistoryList) return;
+
+    const pet = selectedPet();
+
+    if (!pet) {
+        renderFeedingTimeline(recentFeedingList, [], 'No feeds recorded yet.');
+        renderFeedingTimeline(recentFeedingHistoryList, [], 'No feeds recorded yet.');
+        return;
+    }
+
+    try {
+        const data = await apiRequest(
+            `/api/owner/feeding-events?petId=${encodeURIComponent(pet.id)}`
+        );
+        const events = Array.isArray(data.events) ? data.events : [];
+
+        // A "feed" = a feeding attempt that actually dispensed (or was completed).
+        const feeds = events
+            .filter((event) => event.status === 'completed' || event.status === 'running')
+            .sort((a, b) => new Date(b.startedAt || 0) - new Date(a.startedAt || 0));
+
+        renderFeedingTimeline(recentFeedingList, feeds.slice(0, 2), 'No feeds recorded yet.');
+        renderFeedingTimeline(recentFeedingHistoryList, feeds.slice(0, 3), 'No feeds recorded yet.');
+    } catch (error) {
+        renderFeedingTimeline(recentFeedingList, [], error.message || 'Unable to load feeding history.');
+        renderFeedingTimeline(recentFeedingHistoryList, [], error.message || 'Unable to load feeding history.');
+    }
+}
+
+/** "Feed Now": request a one-off feed for the selected pet. */
+async function requestFeedNow() {
+    if (!feedNowButton) return;
+
+    const pet = selectedPet();
+    if (!pet) {
+        showMessage(feedNowMessage, 'Select a pet first.', 'error');
+        return;
+    }
+
+    feedNowButton.disabled = true;
+    showMessage(feedNowMessage, 'Requesting a feed…');
+
+    try {
+        const data = await apiRequest(`/api/owner/pets/${encodeURIComponent(pet.id)}/feed-now`, {
+            method: 'POST'
+        });
+        showMessage(feedNowMessage, data.message || 'Feed requested.', 'success');
+
+        // The feeder reports back asynchronously; refresh shortly after.
+        window.setTimeout(() => { void refreshRecentFeeding(); }, 5000);
+    } catch (error) {
+        showMessage(feedNowMessage, error.message || 'Unable to request a feed.', 'error');
+    } finally {
+        feedNowButton.disabled = false;
+    }
+}
+
+if (feedNowButton) {
+    feedNowButton.addEventListener('click', requestFeedNow);
+}
+
+/* --- Vet Notes / Clinic Updates --- */
+
+/** Show recent clinic updates for the selected pet. */
+async function refreshVetNotes() {
+    if (!vetNotesList) return;
+
+    const pet = selectedPet();
+
+    if (!pet) {
+        renderVetNotes([]);
+        return;
+    }
+
+    try {
+        const data = await apiRequest(
+            `/api/owner/clinic-updates?petId=${encodeURIComponent(pet.id)}`
+        );
+        renderVetNotes(Array.isArray(data.updates) ? data.updates.slice(0, 5) : []);
+    } catch (error) {
+        renderVetNotes([], error.message || 'Unable to load clinic updates.');
+    }
+}
+
+/** Render the vet notes list. */
+function renderVetNotes(updates, errorText) {
+    if (!vetNotesList) return;
+
+    vetNotesList.replaceChildren();
+
+    if (errorText || updates.length === 0) {
+        const empty = document.createElement('li');
+        empty.className = 'vet-note-item muted';
+        empty.textContent = errorText || 'No clinic updates yet.';
+        vetNotesList.appendChild(empty);
+        return;
+    }
+
+    updates.forEach((update) => {
+        const item = document.createElement('li');
+        item.className = 'vet-note-item';
+
+        const message = document.createElement('p');
+        message.className = 'vet-note-message';
+        message.textContent = update.message || '';
+        item.appendChild(message);
+
+        const time = document.createElement('span');
+        time.className = 'vet-note-time';
+        time.textContent = formatOwnerFeedingTimestamp(update.createdAt);
+        item.appendChild(time);
+
+        vetNotesList.appendChild(item);
     });
 }
 

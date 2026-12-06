@@ -82,6 +82,8 @@ const qrPetSpecies = document.getElementById('qrPetSpecies');
 const qrPetBreed = document.getElementById('qrPetBreed');
 const qrPetSex = document.getElementById('qrPetSex');
 const qrPetDateOfBirth = document.getElementById('qrPetDateOfBirth');
+const qrPetAge = document.getElementById('qrPetAge');
+// (age formatting helper `formatPetAge` is defined below)
 const qrPetColor = document.getElementById('qrPetColor');
 const qrPetOwnerName = document.getElementById('qrPetOwnerName');
 const qrPetStatusBadge = document.getElementById('qrPetStatusBadge');
@@ -289,6 +291,16 @@ function formatDate(value) {
 
     return date.toLocaleDateString();
     
+}
+
+/** Formats an integer pet age, singular/plural aware; 'Not provided' when unknown. */
+function formatPetAge(age, fallback = 'Not provided') {
+    if (age === null || age === undefined || Number.isNaN(Number(age))) {
+        return fallback;
+    }
+
+    const years = Number(age);
+    return `${years} ${years === 1 ? 'year' : 'years'}`;
 }
 
 /** Formats a timestamp in Asia/Manila time, returning "Not recorded" for empty values and "Not available" for invalid dates. */
@@ -863,6 +875,7 @@ async function openPendingPetDetails(pet) {
     setText('pendingPetDetailsSex', pet.sex);
     setText('pendingPetDetailsColor', pet.color);
     setText('pendingPetDetailsDob', pet.dateOfBirth ? formatDate(pet.dateOfBirth) : '');
+    setText('pendingPetDetailsAge', pet.age !== null && pet.age !== undefined ? formatPetAge(pet.age) : '');
     setText('pendingPetDetailsSubmitted', pet.submittedAt ? formatDateTime(pet.submittedAt) : '');
     setText('pendingPetDetailsStatus', pet.registrationStatus);
 
@@ -1038,6 +1051,7 @@ function createPetCard(pet) {
     addInfo('Breed', pet.breed || 'Not provided');
     addInfo('Sex', pet.sex || 'Not provided');
     addInfo('Date of birth', formatDate(pet.dateOfBirth));
+    addInfo('Age', formatPetAge(pet.age));
     addInfo('Color', pet.color || 'Not provided');
 
     const owner = pet.owner || pet.ownerUserId;
@@ -2665,6 +2679,10 @@ function displayScannedPet(pet) {
     qrPetDateOfBirth.textContent = pet.dateOfBirth
         ? new Date(pet.dateOfBirth).toLocaleDateString()
         : 'Not provided';
+
+    if (qrPetAge) {
+        qrPetAge.textContent = formatPetAge(pet.age);
+    }
 
     qrPetStatusBadge.textContent = pet.registrationStatus || 'Unknown';
     
@@ -4675,5 +4693,79 @@ async function requestScheduleTare() {
 
 switchView('overview');
 verifyVeterinarySession();
+
+/* ------------------------------------------------------------------ *
+ * Clinic Updates / Vet Notes                                          *
+ * ------------------------------------------------------------------ */
+(function initClinicUpdatePanel() {
+    const form = document.getElementById('clinicUpdateForm');
+    const petSelect = document.getElementById('clinicUpdatePet');
+    const messageInput = document.getElementById('clinicUpdateMessage');
+    const statusEl = document.getElementById('clinicUpdateMessageStatus');
+    const submitButton = document.getElementById('clinicUpdateSubmit');
+
+    if (!form || !petSelect || !messageInput) return;
+
+    /** Fill the pet dropdown from approved pets. */
+    function populateClinicUpdatePetSelect() {
+        const current = petSelect.value;
+        const pets = Array.isArray(approvedPets) ? approvedPets : [];
+
+        petSelect.replaceChildren();
+
+        const placeholder = document.createElement('option');
+        placeholder.value = '';
+        placeholder.textContent = pets.length ? 'Select pet' : 'No approved pets available';
+        petSelect.appendChild(placeholder);
+
+        pets.forEach((pet) => {
+            const option = document.createElement('option');
+            option.value = pet.id;
+            option.textContent = pet.species ? `${pet.name} (${pet.species})` : pet.name;
+            petSelect.appendChild(option);
+        });
+
+        if (current && pets.some((pet) => pet.id === current)) {
+            petSelect.value = current;
+        }
+    }
+
+    // Refresh whenever approved pets change; also lazily on interaction.
+    populateClinicUpdatePetSelect();
+    petSelect.addEventListener('focus', populateClinicUpdatePetSelect);
+    petSelect.addEventListener('pointerdown', populateClinicUpdatePetSelect);
+
+    form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+
+        const petId = petSelect.value;
+        const message = messageInput.value.trim();
+
+        if (!petId) {
+            showMessage(statusEl, 'Select a pet.', 'error');
+            return;
+        }
+        if (!message) {
+            showMessage(statusEl, 'Enter a message.', 'error');
+            return;
+        }
+
+        if (submitButton) submitButton.disabled = true;
+
+        try {
+            const data = await apiRequest('/api/clinic/updates', {
+                method: 'POST',
+                body: JSON.stringify({ petId, message })
+            });
+
+            showMessage(statusEl, data.message || 'Clinic update sent.', 'success');
+            messageInput.value = '';
+        } catch (error) {
+            showMessage(statusEl, error.message || 'Unable to send update.', 'error');
+        } finally {
+            if (submitButton) submitButton.disabled = false;
+        }
+    });
+})();
 
 

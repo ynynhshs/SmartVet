@@ -4213,3 +4213,6 @@ body[data-theme="dark"] .line-point {
     #feedingSchedulesSection .feeding-schedules-list .schedule-card { transition: none; }
     #feedingSchedulesSection .feeding-schedules-list .schedule-card:hover { transform: none; }
 }
+
+.clinic-update-form { display: grid; gap: 12px; max-width: 640px; }
+.clinic-update-form .form-actions { margin-top: 4px; }

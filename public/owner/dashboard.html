@@ -98,24 +98,6 @@
                 <button
                     type="button"
                     class="nav-item"
-                    data-view="feeding"
-                    aria-label="Feeding History">
-                    <span class="nav-icon" aria-hidden="true">🍽️</span>
-                    <span>Feeding History</span>
-                </button>
-
-                <button
-                    type="button"
-                    class="nav-item"
-                    data-view="activity"
-                    aria-label="Activity Monitoring">
-                    <span class="nav-icon" aria-hidden="true">🐾</span>
-                    <span>Activity Monitoring</span>
-                </button>
-
-                <button
-                    type="button"
-                    class="nav-item"
                     data-view="vaccinations"
                     aria-label="Vaccination Follow-up">
                     <span class="nav-icon" aria-hidden="true">💉</span>
@@ -218,6 +200,13 @@
                     </button>
                 </div>
 
+                <!-- PET SNAPSHOT ROW -->
+                <section class="pet-snapshot-section" aria-label="Your pets">
+                    <div class="pet-snapshot-row" id="petSnapshotRow" role="listbox" aria-label="Select a pet">
+                        <p class="muted pet-snapshot-empty">Loading your pets...</p>
+                    </div>
+                </section>
+
                 <div class="overview-stats">
                     <article class="stat-card">
                         <span class="stat-label">Registered Pets</span>
@@ -231,19 +220,60 @@
                         <span class="stat-description">Reminders and updates</span>
                     </article>
 
-                    <article class="stat-card">
-                        <span class="stat-label">Digital Access</span>
-                        <strong class="stat-word">Available</strong>
-                        <span class="stat-description">QR codes & vaccination cards</span>
+                    <article class="stat-card digital-pass-card" id="digitalPetPassCard">
+                        <span class="stat-label">Digital Pet Pass</span>
+                        <div class="digital-pass-qr" id="digitalPetPassQrWrap">
+                            <img id="digitalPetPassQr" class="digital-pass-qr-img" alt="Pet pass QR code" hidden>
+                            <span class="digital-pass-placeholder" id="digitalPetPassPlaceholder" aria-hidden="true">QR</span>
+                        </div>
+                        <span class="stat-description" id="digitalPetPassCaption">Scan to pull up pet records</span>
                     </article>
                 </div>
 
-                <section class="workspace-panel">
-                    <div class="section-heading">
-                        <h2>Quick Actions</h2>
-                        <p class="muted">Select a workspace tab to manage your pet records.</p>
-                    </div>
+                <!-- LIVE "PEACE OF MIND" WIDGETS -->
+                <section class="peace-of-mind-section" aria-label="Live pet care widgets">
+                    <div class="peace-of-mind-grid">
 
+                        <article class="stat-card pom-card live-status-card" id="livePetStatusCard">
+                            <span class="stat-label">Current Status</span>
+                            <strong id="livePetStatusText" class="live-status-value" data-status="unknown">Unknown</strong>
+                            <span class="stat-description" id="livePetStatusMeta">Waiting for collar activity…</span>
+                            <span class="live-status-dot" aria-hidden="true"></span>
+                        </article>
+
+                        <article class="stat-card pom-card" id="nextScheduledMealCard">
+                            <span class="stat-label">Next Scheduled Meal</span>
+                            <strong id="nextScheduledMealText">—</strong>
+                            <span class="stat-description" id="nextScheduledMealMeta">No clinic feeding schedule yet</span>
+                        </article>
+
+                        <article class="stat-card pom-card" id="recentFeedingCard">
+                            <span class="stat-label">Recent Feeding</span>
+                            <ul class="feeding-timeline" id="recentFeedingList">
+                                <li class="feeding-timeline-item muted">No feeds recorded yet.</li>
+                            </ul>
+                            <button type="button" class="primary-button feed-now-button" id="feedNowButton">Feed Now</button>
+                            <p class="message feed-now-message" id="feedNowMessage" role="status" aria-live="polite"></p>
+                        </article>
+
+                        <article class="stat-card pom-card" id="recentFeedingHistoryCard">
+                            <span class="stat-label">Recent Feeding History</span>
+                            <ul class="feeding-timeline" id="recentFeedingHistoryList">
+                                <li class="feeding-timeline-item muted">No feeds recorded yet.</li>
+                            </ul>
+                            <span class="stat-description">Last 3 feeds from the automatic feeder</span>
+                        </article>
+
+                        <article class="stat-card pom-card vet-notes-card" id="vetNotesCard">
+                            <span class="stat-label">Vet Notes &amp; Clinic Updates</span>
+                            <ul class="vet-notes-list" id="vetNotesList">
+                                <li class="vet-note-item muted">No clinic updates yet.</li>
+                            </ul>
+                        </article>
+                    </div>
+                </section>
+
+                <section class="workspace-panel">
                     <div class="quick-action-grid">
                         <button type="button" class="quick-action" data-view-target="register">
                             <span class="quick-action-icon">✚</span>
@@ -271,6 +301,7 @@
                             </span>
                             <span class="quick-arrow" aria-hidden="true">→</span>
                         </button>
+
                     </div>
                 </section>
             </section>
@@ -355,6 +386,21 @@
                                     <input id="dateOfBirth" name="dateOfBirth" type="date">
                                 </div>
 
+                                <div class="form-field form-field-age">
+                                    <label for="petAge">
+                                        Age
+                                        <span class="field-auto-badge" aria-hidden="true">Auto</span>
+                                    </label>
+                                    <div class="readonly-field">
+                                        <input id="petAge" name="age" type="text" readonly aria-readonly="true" tabindex="-1"
+                                            placeholder="Select date of birth" value="" autocomplete="off">
+                                        <span class="readonly-lock" aria-hidden="true">
+                                            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
+                                        </span>
+                                    </div>
+                                    <p class="form-help age-help">Read-only · calculated from date of birth.</p>
+                                </div>
+
                                 <div class="form-field">
                                     <label for="color">Color / markings</label>
                                     <input id="color" name="color" type="text" maxlength="100" placeholder="e.g. Brown with white chest">
@@ -399,6 +445,109 @@
                     <div class="empty-state">Loading your pets...</div>
                 </div>
             </section>
+
+            <!-- EDIT PET DIALOG -->
+            <dialog id="editPetDialog" class="edit-pet-dialog" aria-labelledby="editPetTitle">
+                <form id="editPetForm" class="edit-pet-form" novalidate>
+                    <header class="edit-pet-header">
+                        <div>
+                            <p class="page-eyebrow">UPDATE PET</p>
+                            <h2 id="editPetTitle">Update pet information</h2>
+                            <p class="muted edit-pet-subtitle">Changes are saved to your registered pet record.</p>
+                        </div>
+                        <button type="button" class="dialog-close" id="editPetCloseButton" aria-label="Close">×</button>
+                    </header>
+
+                    <input type="hidden" id="editPetId" name="petId">
+
+                    <div class="form-grid edit-pet-grid">
+                        <div class="form-field">
+                            <label for="editPetName">Pet name *</label>
+                            <input id="editPetName" name="name" type="text" maxlength="100" required placeholder="e.g. Buddy">
+                        </div>
+
+                        <div class="form-field">
+                            <label for="editPetSpecies">Species *</label>
+                            <select id="editPetSpecies" name="species" required>
+                                <option value="">Select species</option>
+                                <option value="dog">Dog</option>
+                                <option value="cat">Cat</option>
+                                <option value="rabbit">Rabbit</option>
+                                <option value="bird">Bird</option>
+                                <option value="other">Other</option>
+                            </select>
+                        </div>
+
+                        <div class="form-field">
+                            <label for="editPetBreed">Breed</label>
+                            <input id="editPetBreed" name="breed" type="text" maxlength="100" placeholder="e.g. Golden Retriever">
+                        </div>
+
+                        <div class="form-field">
+                            <label for="editPetSex">Sex</label>
+                            <select id="editPetSex" name="sex">
+                                <option value="unknown">Unknown</option>
+                                <option value="male">Male</option>
+                                <option value="female">Female</option>
+                            </select>
+                        </div>
+
+                        <div class="form-field">
+                            <label for="editPetDob">Date of birth</label>
+                            <input id="editPetDob" name="dateOfBirth" type="date">
+                        </div>
+
+                        <div class="form-field form-field-age">
+                            <label for="editPetAge">
+                                Age
+                                <span class="field-auto-badge" aria-hidden="true">Auto</span>
+                            </label>
+                            <div class="readonly-field">
+                                <input id="editPetAge" name="age" type="text" readonly aria-readonly="true" tabindex="-1"
+                                    placeholder="Select date of birth" value="" autocomplete="off">
+                                <span class="readonly-lock" aria-hidden="true">
+                                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
+                                </span>
+                            </div>
+                            <p class="form-help age-help">Read-only · recalculated from date of birth.</p>
+                        </div>
+
+                        <div class="form-field edit-pet-wide">
+                            <label for="editPetColor">Color / markings</label>
+                            <input id="editPetColor" name="color" type="text" maxlength="100" placeholder="e.g. Brown with white chest">
+                        </div>
+
+                        <!-- Pet photo -->
+                        <div class="form-field edit-pet-wide edit-pet-photo-field">
+                            <label for="editPetPhoto">Pet photo</label>
+                            <div class="edit-pet-photo-row">
+                                <div class="edit-pet-current-photo">
+                                    <img id="editPetCurrentPhoto" alt="Current pet photo" hidden>
+                                    <span id="editPetPhotoPlaceholder" class="edit-pet-photo-placeholder" aria-hidden="true">
+                                        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"></path><circle cx="12" cy="13" r="3"></circle></svg>
+                                    </span>
+                                </div>
+                                <div class="edit-pet-photo-actions">
+                                    <input id="editPetPhoto" name="petPhoto" type="file" accept="image/jpeg,image/png,image/webp">
+                                    <p class="form-help">JPG, PNG, or WebP · max 5 MB. Leave empty to keep current photo.</p>
+                                    <label class="remove-photo-label" id="editPetRemovePhotoLabel">
+                                        <input type="checkbox" id="editPetRemovePhoto" name="removePhoto">
+                                        Remove current photo
+                                    </label>
+                                </div>
+                            </div>
+                            <img id="editPetPhotoPreview" class="edit-pet-preview" alt="New photo preview" hidden>
+                        </div>
+                    </div>
+
+                    <p id="editPetMessage" class="message" role="status" aria-live="polite"></p>
+
+                    <div class="form-actions edit-pet-actions">
+                        <button type="submit" class="primary-button" id="savePetButton">Save changes</button>
+                        <button type="button" class="secondary-button" id="editPetCancelButton">Cancel</button>
+                    </div>
+                </form>
+            </dialog>
 
             <!-- VACCINATION FOLLOW-UP VIEW -->
             <section class="owner-view" id="ownerVaccinationsSection" data-page="vaccinations" hidden>

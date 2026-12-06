@@ -16,9 +16,15 @@ const VaccinationRecord = require('../models/VaccinationRecord');
 const Notification = require('../models/Notification');
 const PushSubscription = require('../models/PushSubscription');
 const FeedingEvent = require('../models/FeedingEvent');
+const FeedingSchedule = require('../models/FeedingSchedule');
+const Device = require('../models/Device');
 const ActivityRecord = require('../models/ActivityRecord');
+const ClinicUpdate = require('../models/ClinicUpdate');
 const { attachActors } = require('../services/actorService');
 const activityStream = require('../services/activity-stream');
+const { petAge } = require('../utils/petAge');
+const { clinicDateString } = require('../utils/clinicDate');
+const { computeNextFeedAt } = require('../utils/scheduleTime');
 
 const {
     requireAuth,
@@ -484,7 +490,24 @@ router.post('/pets', handlePetPhotoUpload, [
     body('species').isString().trim().toLowerCase().isIn(['dog', 'cat', 'rabbit', 'bird', 'other']),
     body('breed').optional().isString().trim().isLength({ max: 100 }),
     body('sex').optional().isString().trim().toLowerCase().isIn(['male', 'female', 'unknown']),
-    body('dateOfBirth').optional({ values: 'null' }).isISO8601({ strict: true }),
+    body('dateOfBirth').optional({ values: 'null' }).custom((value) => {
+        if (value === null || value === '' || value === undefined) {
+            return true;
+        }
+
+        const parsed = parseCalendarDateInput(value);
+
+        if (!parsed) {
+            throw new Error('Please enter a valid date of birth.');
+        }
+
+        // Reject a date of birth later than today in the clinic timezone.
+        if (clinicDateString(parsed) > clinicDateString()) {
+            throw new Error('Date of birth cannot be in the future.');
+        }
+
+        return true;
+    }),
     body('color').optional().isString().trim().isLength({ max: 100 })
 ], async (req, res, next) => {
     const errors = validationResult(req);
@@ -532,10 +555,25 @@ router.post('/pets', handlePetPhotoUpload, [
 
         if (req.body.breed !== undefined) petData.breed = req.body.breed.trim();
         if (req.body.sex !== undefined) petData.sex = req.body.sex.trim().toLowerCase();
-        if (req.body.dateOfBirth !== undefined) petData.dateOfBirth = new Date(`${req.body.dateOfBirth}T00:00:00.000Z`);
+        if (req.body.dateOfBirth !== undefined && req.body.dateOfBirth !== null && req.body.dateOfBirth !== '') {
+            petData.dateOfBirth = parseCalendarDateInput(req.body.dateOfBirth);
+        }
         if (req.body.color !== undefined) petData.color = req.body.color.trim();
 
-        const pet = await Pet.create(petData);
+        let pet;
+
+        try {
+            pet = await Pet.create(petData);
+        } catch (error) {
+            if (error && error.name === 'ValidationError') {
+                return res.status(400).json({
+                    success: false,
+                    message: 'Please correct the pet registration details.',
+                    errors: Object.values(error.errors).map((err) => ({ field: err.path, message: err.message }))
+                });
+            }
+            throw error;
+        }
 
         return res.status(201).json({
             success: true,
@@ -549,6 +587,7 @@ router.post('/pets', handlePetPhotoUpload, [
                 breed: pet.breed,
                 sex: pet.sex,
                 dateOfBirth: pet.dateOfBirth || null,
+                age: petAge(pet),
                 color: pet.color,
                 registrationStatus: pet.registrationStatus,
                 petCode: pet.petCode,
@@ -559,6 +598,64 @@ router.post('/pets', handlePetPhotoUpload, [
         return next(error);
     }
 });
+
+// Parse a strict `YYYY-MM-DD` calendar date into a UTC-midnight Date, or null.
+function parseCalendarDateInput(value) {
+    if (typeof value !== 'string') {
+        return null;
+    }
+
+    const trimmed = value.trim();
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+
+    if (!match) {
+        return null;
+    }
+
+    const date = new Date(`${trimmed}T00:00:00.000Z`);
+
+    if (Number.isNaN(date.getTime())) {
+        return null;
+    }
+
+    // Reject impossible calendar dates like 2023-02-30 that JS would roll over.
+    if (
+        date.getUTCFullYear() !== Number(match[1]) ||
+        date.getUTCMonth() + 1 !== Number(match[2]) ||
+        date.getUTCDate() !== Number(match[3])
+    ) {
+        return null;
+    }
+
+    return date;
+}
+
+// Interpret multipart/JSON boolean-ish flags like 'true', '1', 'on', 'yes'.
+function isTruthyFlag(value) {
+    if (value === true) return true;
+    if (typeof value !== 'string') return false;
+    return ['true', '1', 'on', 'yes'].includes(value.trim().toLowerCase());
+}
+
+// Shape a pet document for owner responses, always including computed `age`.
+function ownerPetPayload(pet) {
+    const doc = pet && pet.toObject ? pet.toObject() : pet;
+
+    return {
+        id: doc._id.toString(),
+        name: doc.name,
+        species: doc.species,
+        breed: doc.breed || '',
+        sex: doc.sex || 'unknown',
+        dateOfBirth: doc.dateOfBirth || null,
+        age: petAge(doc),
+        color: doc.color || '',
+        hasPhoto: Boolean(doc.photoFilename && doc.photoContentType),
+        registrationStatus: doc.registrationStatus,
+        ...(doc.registrationStatus === 'approved' && doc.petCode ? { petCode: doc.petCode } : {}),
+        createdAt: doc.createdAt
+    };
+}
 
 // GET /api/owner/pets
 /**
@@ -582,6 +679,7 @@ router.get('/pets', async (req, res, next) => {
                 breed: pet.breed,
                 sex: pet.sex,
                 dateOfBirth: pet.dateOfBirth || null,
+                age: petAge(pet),
                 color: pet.color,
                 hasPhoto: Boolean(pet.photoFilename && pet.photoContentType),
                 registrationStatus: pet.registrationStatus,
@@ -654,6 +752,116 @@ router.get('/vaccinations', async (req, res, next) => {
     }
 });
 
+// PATCH /api/owner/pets/:petId
+/**
+ * Update an owned pet's information. Only the owner-editable fields are
+ * accepted; `age` is always recomputed from `dateOfBirth` and never stored.
+ * Registration status, Pet ID and QR identifiers cannot be changed here.
+ * An optional `petPhoto` (JPG/PNG/WebP ≤ 5 MB) replaces the pet's photo, and
+ * `removePhoto=true` clears it; send neither to keep the current photo.
+ * Accepts JSON or multipart/form-data.
+ */
+router.patch('/pets/:petId', handlePetPhotoUpload, [
+    body('name').optional().isString().trim().notEmpty().isLength({ max: 100 })
+        .withMessage('Pet name is required and must be 100 characters or fewer.'),
+    body('species').optional().isString().trim().toLowerCase()
+        .isIn(['dog', 'cat', 'rabbit', 'bird', 'other'])
+        .withMessage('Please select a valid species.'),
+    body('breed').optional().isString().trim().isLength({ max: 100 })
+        .withMessage('Breed must be 100 characters or fewer.'),
+    body('sex').optional().isString().trim().toLowerCase()
+        .isIn(['male', 'female', 'unknown'])
+        .withMessage('Please select a valid sex.'),
+    body('dateOfBirth').optional({ values: 'null' }).custom((value) => {
+        if (value === null || value === '' || value === undefined) {
+            return true;
+        }
+
+        const parsed = parseCalendarDateInput(value);
+
+        if (!parsed) {
+            throw new Error('Please enter a valid date of birth.');
+        }
+
+        // Reject a date of birth later than today in the clinic timezone.
+        if (clinicDateString(parsed) > clinicDateString()) {
+            throw new Error('Date of birth cannot be in the future.');
+        }
+
+        return true;
+    }),
+    body('color').optional().isString().trim().isLength({ max: 100 })
+        .withMessage('Color / markings must be 100 characters or fewer.')
+], async (req, res, next) => {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+        return res.status(400).json({
+            success: false,
+            message: errors.array()[0].msg,
+            errors: errors.array().map((error) => ({ field: error.path, message: error.msg }))
+        });
+    }
+
+    if (!mongoose.isValidObjectId(req.params.petId)) {
+        return res.status(400).json({ success: false, message: 'Invalid pet ID.' });
+    }
+
+    try {
+        const pet = await Pet.findOne({
+            _id: req.params.petId,
+            ownerUserId: req.user.id
+        });
+
+        if (!pet) {
+            return res.status(404).json({ success: false, message: 'Pet not found in your account.' });
+        }
+
+        // Only mutate whitelisted fields; ignore anything else (e.g. `age`).
+        if (req.body.name !== undefined) pet.name = req.body.name.trim();
+        if (req.body.species !== undefined) pet.species = req.body.species.trim().toLowerCase();
+        if (req.body.breed !== undefined) pet.breed = req.body.breed.trim();
+        if (req.body.sex !== undefined) pet.sex = req.body.sex.trim().toLowerCase();
+        if (req.body.color !== undefined) pet.color = req.body.color.trim();
+
+        if (req.body.dateOfBirth !== undefined) {
+            const raw = req.body.dateOfBirth;
+
+            if (raw === null || raw === '') {
+                // Clearing the date of birth clears the computed age.
+                pet.dateOfBirth = undefined;
+            } else {
+                pet.dateOfBirth = parseCalendarDateInput(raw);
+            }
+        }
+
+        // Pet photo: a new upload replaces it; removePhoto clears it; neither keeps it.
+        if (req.file) {
+            pet.photoFilename = req.file.path; // Cloudinary URL
+            pet.photoContentType = req.file.mimetype;
+            pet.photoOriginalName = path.basename(req.file.originalname).slice(0, 255);
+            pet.photoSize = req.file.size;
+        } else if (isTruthyFlag(req.body.removePhoto)) {
+            pet.photoFilename = undefined;
+            pet.photoContentType = undefined;
+            pet.photoOriginalName = undefined;
+            pet.photoSize = undefined;
+        }
+
+        await pet.save();
+
+        return res.status(200).json({
+            success: true,
+            message: 'Pet information updated successfully.',
+            pet: ownerPetPayload(pet)
+        });
+    } catch (error) {
+        if (error && error.name === 'ValidationError') {
+            return res.status(400).json({ success: false, message: error.message });
+        }
+        return next(error);
+    }
+});
+
 // GET /api/owner/pets/qr/:identifier
 /**
  * Look up an approved pet by its 64-hex QR identifier, scoped to the
@@ -669,7 +877,7 @@ router.get('/pets/qr/:identifier', async (req, res, next) => {
             qrIdentifier: identifier.toLowerCase(),
             ownerUserId: req.user.id,
             registrationStatus: 'approved'
-        }).select('petCode name species breed sex dateOfBirth color registrationStatus verifiedAt').lean();
+        }).select('petCode name species breed sex dateOfBirth color registrationStatus verifiedAt createdAt').lean();
 
         if (!pet) {
             return res.status(404).json({ success: false, message: 'No approved pet was found for this QR code.' });
@@ -684,9 +892,11 @@ router.get('/pets/qr/:identifier', async (req, res, next) => {
                 breed: pet.breed,
                 sex: pet.sex,
                 dateOfBirth: pet.dateOfBirth || null,
+                age: petAge(pet),
                 color: pet.color,
                 registrationStatus: pet.registrationStatus,
-                verifiedAt: pet.verifiedAt || null
+                verifiedAt: pet.verifiedAt || null,
+                createdAt: pet.createdAt
             }
         });
     } catch (error) {
@@ -745,7 +955,7 @@ router.get('/pets/:petId/vaccinations', async (req, res, next) => {
             _id: petId,
             ownerUserId: req.user.id,
             registrationStatus: 'approved'
-        }).select('petCode name species breed sex dateOfBirth color registrationStatus verifiedAt').lean();
+        }).select('petCode name species breed sex dateOfBirth color registrationStatus verifiedAt createdAt').lean();
 
         if (!pet) {
             return res.status(404).json({ success: false, message: 'Approved pet not found in your account.' });
@@ -766,6 +976,7 @@ router.get('/pets/:petId/vaccinations', async (req, res, next) => {
                 breed: pet.breed,
                 sex: pet.sex,
                 dateOfBirth: pet.dateOfBirth || null,
+                age: petAge(pet),
                 color: pet.color,
                 registrationStatus: pet.registrationStatus,
                 verifiedAt: pet.verifiedAt || null
@@ -854,6 +1065,167 @@ router.get('/feeding-events', async (req, res, next) => {
 });
 
 // GET /api/owner/activity-stream
+// GET /api/owner/feeding-schedules
+/**
+ * List active clinic feeding schedules for the authenticated owner's pets
+ * (read-only), each with its next upcoming feed time (`nextFeedAt`, ISO UTC).
+ * Optional `petId` filter must belong to the owner.
+ */
+router.get('/feeding-schedules', async (req, res, next) => {
+    try {
+        const ownedPets = await Pet.find({ ownerUserId: req.user.id })
+            .select('_id name').lean();
+        const ownedPetIds = ownedPets.map((pet) => pet._id);
+        const petNames = new Map(ownedPets.map((pet) => [pet._id.toString(), pet.name]));
+
+        let petFilter = ownedPetIds;
+        if (req.query.petId !== undefined) {
+            if (typeof req.query.petId !== 'string' || !mongoose.isValidObjectId(req.query.petId)) {
+                return res.status(400).json({ success: false, message: 'A valid pet ID is required.' });
+            }
+            const selected = ownedPets.find((pet) => pet._id.toString() === req.query.petId);
+            if (!selected) {
+                return res.status(404).json({ success: false, message: 'Pet not found in your account.' });
+            }
+            petFilter = [selected._id];
+        }
+
+        const schedules = await FeedingSchedule.find({
+            petId: { $in: petFilter },
+            isActive: true
+        }).sort({ timeOfDay: 1 }).lean();
+
+        const now = new Date();
+        const shaped = schedules.map((schedule) => {
+            const petId = schedule.petId.toString();
+            return {
+                id: schedule._id.toString(),
+                petId,
+                petName: petNames.get(petId) || null,
+                timeOfDay: schedule.timeOfDay,
+                daysOfWeek: schedule.daysOfWeek,
+                amountGrams: schedule.amountGrams,
+                timezone: schedule.timezone,
+                isActive: schedule.isActive,
+                nextFeedAt: computeNextFeedAt(schedule, now)
+            };
+        });
+
+        shaped.sort((a, b) => {
+            if (!a.nextFeedAt) return 1;
+            if (!b.nextFeedAt) return -1;
+            return a.nextFeedAt.localeCompare(b.nextFeedAt);
+        });
+
+        return res.status(200).json({
+            success: true,
+            count: shaped.length,
+            schedules: shaped
+        });
+    } catch (error) {
+        return next(error);
+    }
+});
+
+// POST /api/owner/pets/:petId/feed-now
+/**
+ * Owner-triggered manual feed. Flags every active feeder assigned to the pet
+ * so it picks up a one-off feed on its next poll; no feeding event is written
+ * here (the feeder reports the outcome back).
+ */
+router.post('/pets/:petId/feed-now', async (req, res, next) => {
+    try {
+        const petId = req.params.petId;
+
+        if (!mongoose.isValidObjectId(petId)) {
+            return res.status(400).json({ success: false, message: 'A valid pet ID is required.' });
+        }
+
+        const pet = await Pet.findOne({ _id: petId, ownerUserId: req.user.id })
+            .select('_id name').lean();
+
+        if (!pet) {
+            return res.status(404).json({ success: false, message: 'Pet not found in your account.' });
+        }
+
+        const feeders = await Device.find({
+            petId: pet._id,
+            deviceType: 'feeder',
+            status: 'active'
+        }).select('_id');
+
+        if (feeders.length === 0) {
+            return res.status(404).json({
+                success: false,
+                message: 'No active feeder is connected to this pet.'
+            });
+        }
+
+        await Device.updateMany(
+            { _id: { $in: feeders.map((device) => device._id) } },
+            { $set: { feedNowRequested: true } }
+        );
+
+        return res.status(202).json({
+            success: true,
+            message: `Feed requested for ${pet.name}. The feeder will dispense on its next check.`,
+            petId: pet._id.toString(),
+            feederCount: feeders.length
+        });
+    } catch (error) {
+        return next(error);
+    }
+});
+
+// GET /api/owner/clinic-updates
+/**
+ * List clinic updates (vet notes) for the authenticated owner's pets, newest
+ * first. Optional `petId` filter must belong to the owner.
+ */
+router.get('/clinic-updates', async (req, res, next) => {
+    try {
+        const ownedPets = await Pet.find({ ownerUserId: req.user.id })
+            .select('_id').lean();
+        const ownedPetIds = ownedPets.map((pet) => pet._id);
+
+        let filter = { ownerUserId: req.user.id, petId: { $in: ownedPetIds } };
+
+        if (req.query.petId !== undefined) {
+            if (typeof req.query.petId !== 'string' || !mongoose.isValidObjectId(req.query.petId)) {
+                return res.status(400).json({ success: false, message: 'A valid pet ID is required.' });
+            }
+            const owned = ownedPets.some((pet) => pet._id.toString() === req.query.petId);
+            if (!owned) {
+                return res.status(404).json({ success: false, message: 'Pet not found in your account.' });
+            }
+            filter.petId = new mongoose.Types.ObjectId(req.query.petId);
+        }
+
+        const updates = await ClinicUpdate.find(filter)
+            .populate('petId', 'name species')
+            .sort({ createdAt: -1 })
+            .limit(50)
+            .lean();
+
+        return res.status(200).json({
+            success: true,
+            count: updates.length,
+            updates: updates.map((update) => ({
+                id: update._id.toString(),
+                pet: update.petId ? {
+                    id: update.petId._id.toString(),
+                    name: update.petId.name,
+                    species: update.petId.species
+                } : null,
+                message: update.message,
+                createdAt: update.createdAt
+            }))
+        });
+    } catch (error) {
+        return next(error);
+    }
+});
+
 /**
  * Open a server-sent event stream for this owner's pets. A collar reading posted
  * to /api/iot/activity-records is pushed down this stream immediately, letting

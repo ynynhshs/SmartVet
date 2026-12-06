@@ -328,6 +328,44 @@
                 </div>
             </section>
 
+            <!-- CLINIC UPDATE / VET NOTES -->
+            <section class="workspace-panel" id="clinicUpdatePanel">
+                <div class="section-heading">
+                    <div>
+                        <h2>Vet Notes &amp; Clinic Updates</h2>
+                        <p class="muted">
+                            Leave a short message for a pet's owner. It appears on their dashboard.
+                        </p>
+                    </div>
+                </div>
+
+                <form id="clinicUpdateForm" class="clinic-update-form" novalidate>
+                    <div class="form-field">
+                        <label for="clinicUpdatePet">Pet</label>
+                        <select id="clinicUpdatePet" name="petId" required>
+                            <option value="">Select pet</option>
+                        </select>
+                    </div>
+
+                    <div class="form-field">
+                        <label for="clinicUpdateMessage">Message</label>
+                        <textarea
+                            id="clinicUpdateMessage"
+                            name="message"
+                            rows="2"
+                            maxlength="1000"
+                            required
+                            placeholder="e.g. Bella ate very well today!"></textarea>
+                    </div>
+
+                    <div class="form-actions">
+                        <button type="submit" class="primary-button" id="clinicUpdateSubmit">Send update</button>
+                    </div>
+
+                    <p id="clinicUpdateMessageStatus" class="message" role="status" aria-live="polite"></p>
+                </form>
+            </section>
+
         </section>
 
         <!-- QR PET IDENTIFICATION -->
@@ -434,6 +472,10 @@
                             <div class="qr-detail-card">
                                 <dt>Date of Birth</dt>
                                 <dd id="qrPetDateOfBirth">—</dd>
+                            </div>
+                            <div class="qr-detail-card">
+                                <dt>Age</dt>
+                                <dd id="qrPetAge">—</dd>
                             </div>
                             <div class="qr-detail-card">
                                 <dt>Color</dt>
@@ -585,6 +627,10 @@
                         <div class="qr-owner-detail">
                             <span class="qr-detail-label">Date of Birth</span>
                             <span class="qr-detail-value" id="pendingPetDetailsDob">Not provided</span>
+                        </div>
+                        <div class="qr-owner-detail">
+                            <span class="qr-detail-label">Age</span>
+                            <span class="qr-detail-value" id="pendingPetDetailsAge">Not provided</span>
                         </div>
                     </div>
                 </section>
