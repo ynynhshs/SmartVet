@@ -1615,7 +1615,7 @@ body[data-theme="dark"] #devicesSection .device-status-revoked {
     border-top: 1px solid rgba(23, 58, 96, 0.12);
 }
 .recent-patient-heading h2 { margin-top: 0; }
-.clinic-view[data-page="overview"] > .workspace-panel.quick-actions-panel { margin-bottom: 28px; }
+.clinic-view[data-page="overview"] > .workspace-panel.quick-actions-panel { margin-top: 40px; margin-bottom: 28px; }
 
 /* ==========================================
    SCAN PET QR PROFILE SIDE-BY-SIDE FIX
@@ -4646,6 +4646,17 @@ body[data-theme="dark"] #clinicUpdatePanel {
 
 .feeding-events-table td { overflow-wrap: anywhere; word-break: break-word; }
 .feeding-events-table th { overflow-wrap: anywhere; word-break: break-word; white-space: normal; }
+
+/* System Settings: spacing between Appearance and Registration & Access. */
+#settingsSection > .workspace-panel + .admin-settings-panels {
+    margin-top: 32px;
+}
+#settingsSection .admin-settings-panels > .workspace-panel:first-of-type {
+    margin-top: 32px;
+}
+#settingsSection .admin-settings-panels > .workspace-panel + .workspace-panel {
+    margin-top: 28px;
+}
 
 /* ==========================================
    DARK MODE READABILITY (final polish)
