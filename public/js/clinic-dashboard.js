@@ -2351,9 +2351,6 @@ async function loadFeedingEvents() {
             'muted'
         );
 
-        const eventList = document.createElement('div');
-        eventList.className = 'feeding-events-list';
-
         const dayNames = [
             'Sunday',
             'Monday',
@@ -2364,50 +2361,51 @@ async function loadFeedingEvents() {
             'Saturday'
         ];
 
+        // Feeding history rendered as a table (one row per event).
+        const tableWrap = document.createElement('div');
+        tableWrap.className = 'feeding-table-wrap';
+
+        const table = document.createElement('table');
+        table.className = 'feeding-events-table';
+
+        const columns = [
+            'Pet',
+            'Pet code',
+            'Feeder',
+            'Status',
+            'Source',
+            'Scheduled time',
+            'Scheduled days',
+            'Requested',
+            'Dispensed',
+            'Started',
+            'Completed',
+            'Failure reason',
+            'Event ID'
+        ];
+
+        const thead = document.createElement('thead');
+        const headRow = document.createElement('tr');
+        columns.forEach((label) => {
+            const th = document.createElement('th');
+            th.scope = 'col';
+            th.textContent = label;
+            headRow.appendChild(th);
+        });
+        thead.appendChild(headRow);
+        table.appendChild(thead);
+
+        const tbody = document.createElement('tbody');
+
         events.forEach((event) => {
-            const card = document.createElement('article');
-            card.className = 'feeding-card';
+            const row = document.createElement('tr');
 
             const petName = event.pet?.name || 'Unknown pet';
             const petCode = event.pet?.petCode || 'No pet code';
             const deviceCode = event.feeder?.deviceCode || 'Unknown feeder';
             const eventStatus = event.status || 'Unknown';
-
-            addText(
-                card,
-                'h3',
-                `${petName} (${petCode})`
-            );
-
-            addText(
-                card,
-                'p',
-                `Feeder: ${deviceCode}`,
-                'muted'
-            );
-
-            addText(
-                card,
-                'p',
-                `Status: ${eventStatus}`,
-                `feeding-status ${eventStatus.toLowerCase()}`
-            );
-
-            const details = document.createElement('dl');
-            details.className = 'feeding-event-details';
-
-            /** Appends a labelled definition-list row (dt/dd) to a feeding-event details block. */
-            function addDetail(label, value) {
-                const item = document.createElement('div');
-                item.className = 'feeding-event-detail';
-
-                addText(item, 'dt', label);
-                addText(item, 'dd', String(value));
-
-                details.appendChild(item);
-            }
-
             const schedule = event.schedule;
+
             const scheduleTime = schedule?.timeOfDay
                 ? `${schedule.timeOfDay} (${schedule.timezone || 'timezone not specified'})`
                 : 'No linked schedule';
@@ -2419,41 +2417,43 @@ async function loadFeedingEvents() {
                     .join(', ')
                 : '';
 
-            addDetail('Event ID', event.eventId || 'Not provided');
-            addDetail('Feeding source', event.source || 'Not provided');
-            addDetail('Scheduled time', scheduleTime);
+            const cells = [
+                petName,
+                petCode,
+                deviceCode,
+                null, // status rendered as a badge below
+                event.source || 'Not provided',
+                scheduleTime,
+                scheduleDays || '—',
+                Number.isFinite(event.requestedGrams) ? `${event.requestedGrams} g` : 'Not provided',
+                Number.isFinite(event.dispensedGrams) ? `${event.dispensedGrams} g` : 'Not reported',
+                formatDateTime(event.startedAt),
+                formatDateTime(event.completedAt),
+                event.failureReason || '—',
+                event.eventId || 'Not provided'
+            ];
 
-            if (scheduleDays) {
-                addDetail('Scheduled days', scheduleDays);
-            }
+            cells.forEach((value, index) => {
+                const td = document.createElement('td');
 
-            addDetail(
-                'Requested food',
-                Number.isFinite(event.requestedGrams)
-                    ? `${event.requestedGrams} g`
-                    : 'Not provided'
-            );
+                if (index === 3) {
+                    const badge = document.createElement('span');
+                    badge.className = `feeding-status ${String(eventStatus).toLowerCase()}`;
+                    badge.textContent = eventStatus;
+                    td.appendChild(badge);
+                } else {
+                    td.textContent = String(value);
+                }
 
-            addDetail(
-                'Reported dispensed food',
-                Number.isFinite(event.dispensedGrams)
-                    ? `${event.dispensedGrams} g`
-                    : 'Not reported'
-            );
+                row.appendChild(td);
+            });
 
-            addDetail('Started', formatDateTime(event.startedAt));
-            addDetail('Completed', formatDateTime(event.completedAt));
-
-            if (event.failureReason) {
-                addDetail('Failure reason', event.failureReason);
-            }
-
-            details.setAttribute('aria-label', 'Feeding event details');
-            card.appendChild(details);
-            eventList.appendChild(card);
+            tbody.appendChild(row);
         });
 
-        feedingEventsHistory.appendChild(eventList);
+        table.appendChild(tbody);
+        tableWrap.appendChild(table);
+        feedingEventsHistory.appendChild(tableWrap);
     } catch (error) {
         feedingEventsHistory.replaceChildren();
 
@@ -4294,12 +4294,14 @@ async function populateScheduleOptions() {
     if (previous && scheduleFeeders.some((d) => (d.id || d._id) === previous)) {
         deviceSelect.value = previous;
     }
+    populateSchedulePetSelect();
     syncScheduleFeederSelection();
 }
 
 /** Sync hidden pet id + hints from the currently selected feeder. */
 function syncScheduleFeederSelection() {
     const deviceSelect = document.getElementById('scheduleDeviceId');
+    const petSelect = document.getElementById('schedulePetSelect');
     const petIdInput = document.getElementById('schedulePetId');
     const petHint = document.getElementById('scheduleFeederPet');
     const createBtn = document.getElementById('scheduleCreateBtn');
@@ -4307,16 +4309,20 @@ function syncScheduleFeederSelection() {
 
     const deviceId = deviceSelect ? deviceSelect.value : '';
     const dev = scheduleFeeders.find((d) => (d.id || d._id) === deviceId);
-    const petId = dev && dev.pet ? (dev.pet.id || dev.pet._id || '') : '';
+    const feederPetId = dev && dev.pet ? (dev.pet.id || dev.pet._id || '') : '';
+
+    // The explicitly chosen pet wins; otherwise fall back to the feeder's pet.
+    const chosenPetId = petSelect ? petSelect.value : '';
+    const petId = chosenPetId || feederPetId;
 
     if (petIdInput) petIdInput.value = petId;
 
     if (petHint) {
         if (!dev) {
-            petHint.textContent = 'Pick a feeder to see its assigned pet.';
+            petHint.textContent = 'Pick a feeder assigned to this pet.';
             petHint.classList.remove('is-warning');
-        } else if (petId) {
-            petHint.textContent = 'Assigned pet: ' + (dev.pet.name || petId);
+        } else if (feederPetId) {
+            petHint.textContent = 'Assigned pet: ' + (dev.pet.name || feederPetId);
             petHint.classList.remove('is-warning');
         } else {
             petHint.textContent = 'This feeder has no assigned pet. Assign a verified pet in Device Management first.';
@@ -4573,9 +4579,102 @@ async function removeFeedingSchedule(scheduleId, card, label) {
     }
 }
 
+/* ---- Feeding portion auto-calc (mirrors src/utils/feedingPortion.js) ---- */
+const FEEDING_GIANT_BREEDS = ['great dane','mastiff','saint bernard','st. bernard','newfoundland','bernese','kuvasz','leonberger','irish wolfhound','tibetan mastiff','cane corso','neapolitan'];
+const FEEDING_LARGE_BREEDS = ['pitbull','pit bull','pit-bull','american pit','staffordshire','amstaff','rottweiler','german shepherd','shepherd','labrador','golden retriever','golden','retriever','husky','malamute','doberman','boxer','dane','ridgeback','weimaraner','vizsla','dalmatian','greyhound','great pyrenees','pyrenees','chow','akita','kelpie','border collie','australian shepherd','aussie','shar pei','bloodhound','coonhound','hound','catahoula','samoyed','lab'];
+const FEEDING_SMALL_BREEDS = ['chihuahua','pomeranian','maltese','yorkshire','yorkie','shih tzu','lhasa','pug','dachshund','beagle','bichon','cairn','schnauzer','miniature','min pin','pekingese','havanese','maltipoo','cocker','french bulldog','frenchie','boston','italian greyhound','whippet','scottish terrier','westie','west highland','jack russell','rat terrier','corgi','sheltie','shetland','brussels','chinese crested','mixed small'];
+const FEEDING_TINY_BREEDS = ['toy','teacup','chihuahua','pomeranian','maltese','yorkshire','yorkie','pug','shih tzu','lhasa','min pin','pekingese','havanese','italian greyhound','chinese crested','toy poodle'];
+const FEEDING_BASE_GRAMS = { tiny: 70, small: 110, medium: 180, large: 600, giant: 800 };
+
+function feedingBreedSize(breed, species) {
+    const text = String(breed || '').toLowerCase().trim();
+    if (FEEDING_TINY_BREEDS.some((k) => text.includes(k))) return 'tiny';
+    if (FEEDING_GIANT_BREEDS.some((k) => text.includes(k))) return 'giant';
+    if (FEEDING_LARGE_BREEDS.some((k) => text.includes(k))) return 'large';
+    if (FEEDING_SMALL_BREEDS.some((k) => text.includes(k))) return 'small';
+    if (text.includes('large') || text.includes('giant')) return 'large';
+    if (text.includes('small') || text.includes('mini')) return 'small';
+    if (species && species !== 'dog') {
+        if (species === 'cat' || species === 'rabbit' || species === 'bird') return 'tiny';
+        return 'small';
+    }
+    return 'medium';
+}
+
+function feedingAgeFactor(age) {
+    if (age === null || age === undefined || Number.isNaN(Number(age))) return 1;
+    const years = Number(age);
+    if (years < 0.5) return 0.5;
+    if (years < 1) return 0.6;
+    if (years <= 1.5) return 0.8;
+    if (years < 8) return 1.0;
+    if (years < 12) return 0.9;
+    return 0.8;
+}
+
+function computeFeedingGrams(pet) {
+    const size = feedingBreedSize(pet && pet.breed, pet && pet.species);
+    const base = FEEDING_BASE_GRAMS[size] || FEEDING_BASE_GRAMS.medium;
+    const grams = base * feedingAgeFactor(pet && pet.age);
+    return Math.min(5000, Math.max(20, Math.round(grams / 5) * 5));
+}
+
+/** Fill read-only breed/age/grams fields for the chosen schedule pet. */
+function syncSchedulePetFields() {
+    const petSelect = document.getElementById('schedulePetSelect');
+    const petIdInput = document.getElementById('schedulePetId');
+    const breedEl = document.getElementById('scheduleBreed');
+    const ageEl = document.getElementById('scheduleAge');
+    const amountEl = document.getElementById('scheduleAmountGrams');
+
+    const petId = petSelect ? petSelect.value : '';
+    const pet = (Array.isArray(approvedPets) ? approvedPets : []).find((p) => p.id === petId);
+
+    if (petIdInput) petIdInput.value = petId;
+
+    if (!pet) {
+        if (breedEl) breedEl.value = '';
+        if (ageEl) ageEl.value = '';
+        if (amountEl) amountEl.value = '';
+    } else {
+        if (breedEl) breedEl.value = pet.breed || 'Unknown';
+        if (ageEl) ageEl.value = (pet.age === null || pet.age === undefined) ? 'Unknown' : pet.age;
+        if (amountEl) amountEl.value = String(computeFeedingGrams({ breed: pet.breed, species: pet.species, age: pet.age }));
+    }
+
+    syncScheduleFeederSelection();
+}
+
+/** Populate the schedule pet picker from approved pets. */
+function populateSchedulePetSelect() {
+    const petSelect = document.getElementById('schedulePetSelect');
+    if (!petSelect) return;
+
+    const current = petSelect.value;
+    const pets = Array.isArray(approvedPets) ? approvedPets : [];
+
+    petSelect.replaceChildren();
+    const placeholder = document.createElement('option');
+    placeholder.value = '';
+    placeholder.textContent = pets.length ? 'Choose a verified pet…' : 'No verified pets available';
+    petSelect.appendChild(placeholder);
+
+    pets.forEach((pet) => {
+        const option = document.createElement('option');
+        option.value = pet.id;
+        option.textContent = pet.name + (pet.species ? ' (' + pet.species + ')' : '');
+        petSelect.appendChild(option);
+    });
+
+    if (current && pets.some((p) => p.id === current)) {
+        petSelect.value = current;
+    }
+}
+
 // Create a new feeding schedule on the backend.
 async function createFeedingSchedule() {
-    const petId = document.getElementById('schedulePetId').value;
+    const petSelect = document.getElementById('schedulePetSelect');
+    const petId = (petSelect && petSelect.value) || document.getElementById('schedulePetId').value;
     const deviceId = document.getElementById('scheduleDeviceId').value;
     const timeOfDay = document.getElementById('scheduleTimeOfDay').value.trim();
     const amountGrams = parseFloat(document.getElementById('scheduleAmountGrams').value);
@@ -4667,6 +4766,15 @@ async function requestScheduleTare() {
     const deviceSelect = document.getElementById('scheduleDeviceId');
     if (deviceSelect) deviceSelect.addEventListener('change', syncScheduleFeederSelection);
 
+    const petSelect = document.getElementById('schedulePetSelect');
+    if (petSelect) {
+        petSelect.addEventListener('change', syncSchedulePetFields);
+        petSelect.addEventListener('focus', populateSchedulePetSelect);
+    }
+    populateSchedulePetSelect();
+    // Approved pets load asynchronously after the clinic session is verified.
+    window.setTimeout(populateSchedulePetSelect, 1500);
+
     const tareBtn = document.getElementById('scheduleTareBtn');
     if (tareBtn) tareBtn.addEventListener('click', requestScheduleTare);
 
@@ -4703,8 +4811,57 @@ verifyVeterinarySession();
     const messageInput = document.getElementById('clinicUpdateMessage');
     const statusEl = document.getElementById('clinicUpdateMessageStatus');
     const submitButton = document.getElementById('clinicUpdateSubmit');
+    const listEl = document.getElementById('clinicUpdateList');
 
     if (!form || !petSelect || !messageInput) return;
+
+    /** Render recently sent clinic updates. */
+    function renderClinicUpdateList(updates) {
+        if (!listEl) return;
+
+        listEl.replaceChildren();
+
+        if (!updates || updates.length === 0) {
+            const empty = document.createElement('li');
+            empty.className = 'clinic-update-empty muted';
+            empty.textContent = 'No clinic updates sent yet.';
+            listEl.appendChild(empty);
+            return;
+        }
+
+        updates.forEach((update) => {
+            const item = document.createElement('li');
+            item.className = 'clinic-update-item';
+
+            const message = document.createElement('p');
+            message.className = 'clinic-update-item-message';
+            message.textContent = update.message || '';
+            item.appendChild(message);
+
+            const meta = document.createElement('span');
+            meta.className = 'clinic-update-item-meta muted';
+            const petName = update.pet && update.pet.name ? update.pet.name : 'Pet';
+            const when = update.createdAt ? new Date(update.createdAt).toLocaleString() : '';
+            meta.textContent = when ? `${petName} · ${when}` : petName;
+            item.appendChild(meta);
+
+            listEl.appendChild(item);
+        });
+    }
+
+    /** Load recently sent clinic updates. */
+    async function loadClinicUpdates() {
+        if (!listEl) return;
+        try {
+            const data = await apiRequest('/api/clinic/updates');
+            renderClinicUpdateList(Array.isArray(data.updates) ? data.updates.slice(0, 8) : []);
+        } catch (error) {
+            renderClinicUpdateList([]);
+        }
+    }
+
+    // Initial load once the clinic session is ready.
+    window.setTimeout(loadClinicUpdates, 1500);
 
     /** Fill the pet dropdown from approved pets. */
     function populateClinicUpdatePetSelect() {
@@ -4734,6 +4891,8 @@ verifyVeterinarySession();
     populateClinicUpdatePetSelect();
     petSelect.addEventListener('focus', populateClinicUpdatePetSelect);
     petSelect.addEventListener('pointerdown', populateClinicUpdatePetSelect);
+    // Approved pets load asynchronously after the clinic session is verified.
+    window.setTimeout(populateClinicUpdatePetSelect, 1500);
 
     form.addEventListener('submit', async (event) => {
         event.preventDefault();
@@ -4760,6 +4919,7 @@ verifyVeterinarySession();
 
             showMessage(statusEl, data.message || 'Clinic update sent.', 'success');
             messageInput.value = '';
+            void loadClinicUpdates();
         } catch (error) {
             showMessage(statusEl, error.message || 'Unable to send update.', 'error');
         } finally {

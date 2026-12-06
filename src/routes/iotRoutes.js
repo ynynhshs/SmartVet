@@ -88,24 +88,11 @@ router.get('/feeding-schedules', async (req, res, next) => {
             tareRequested = cleared.modifiedCount > 0 || cleared.matchedCount > 0;
         }
 
-        // Consume a pending one-off feed request ("Feed Now") exactly once.
-        let feedNowRequested = false;
-
-        if (device.feedNowRequested) {
-            const cleared = await Device.updateOne(
-                { _id: device._id, feedNowRequested: true },
-                { $set: { feedNowRequested: false } }
-            );
-
-            feedNowRequested = cleared.modifiedCount > 0 || cleared.matchedCount > 0;
-        }
-
         return res.status(200).json({
             success: true,
             count: serialized.length,
             schedules: serialized,
             tareRequested,
-            feedNowRequested,
             deviceId: device._id.toString(),
             petId: device.petId ? device.petId.toString() : null
         });

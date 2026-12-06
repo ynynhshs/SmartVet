@@ -9,6 +9,8 @@ const Pet = require('../models/Pet');
 const AuditLog = require('../models/AuditLog');
 const { attachActors } = require('../services/actorService');
 const { computeFeedTimeUtc } = require('../utils/scheduleTime');
+const { computeFeedingGrams } = require('../utils/feedingPortion');
+const { petAge } = require('../utils/petAge');
 
 const {
     requireAuth,
@@ -153,7 +155,10 @@ router.post(
                 return true;
             }),
 
+        // amountGrams is read-only on the clinic UI and recomputed server-side
+        // from the pet's breed + age; any supplied value is ignored.
         body('amountGrams')
+            .optional()
             .isFloat({ min: 1, max: 5000 })
             .withMessage('Food quantity must be between 1 and 5000 grams.')
             .bail()
@@ -179,7 +184,6 @@ router.post(
                 deviceId,
                 timeOfDay,
                 daysOfWeek,
-                amountGrams,
                 timezone
             } = req.body;
 
@@ -187,7 +191,7 @@ router.post(
             const pet = await Pet.findOne({
                 _id: petId,
                 registrationStatus: 'approved'
-            }).select('_id name petCode species');
+            }).select('_id name petCode species breed dateOfBirth createdAt');
 
             if (!pet) {
                 return res.status(400).json({
@@ -211,6 +215,13 @@ router.post(
                         'Select an active feeder assigned to the same verified pet.'
                 });
             }
+
+            // Daily grams are derived automatically from the pet's breed + age.
+            const amountGrams = computeFeedingGrams({
+                breed: pet.breed,
+                species: pet.species,
+                age: petAge(pet)
+            });
 
             const schedule = await FeedingSchedule.create({
                 petId: pet._id,

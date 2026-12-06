@@ -3431,10 +3431,7 @@ const livePetStatusText = document.getElementById('livePetStatusText');
 const livePetStatusMeta = document.getElementById('livePetStatusMeta');
 const nextScheduledMealText = document.getElementById('nextScheduledMealText');
 const nextScheduledMealMeta = document.getElementById('nextScheduledMealMeta');
-const recentFeedingList = document.getElementById('recentFeedingList');
 const recentFeedingHistoryList = document.getElementById('recentFeedingHistoryList');
-const feedNowButton = document.getElementById('feedNowButton');
-const feedNowMessage = document.getElementById('feedNowMessage');
 const vetNotesList = document.getElementById('vetNotesList');
 
 let ownerPets = [];
@@ -3782,14 +3779,13 @@ function renderFeedingTimeline(container, events, emptyText) {
     });
 }
 
-/** Fetch feeding events for the selected pet; render last-2 and last-3 views. */
+/** Fetch feeding events for the selected pet; render the last-3 mini-timeline. */
 async function refreshRecentFeeding() {
-    if (!recentFeedingList && !recentFeedingHistoryList) return;
+    if (!recentFeedingHistoryList) return;
 
     const pet = selectedPet();
 
     if (!pet) {
-        renderFeedingTimeline(recentFeedingList, [], 'No feeds recorded yet.');
         renderFeedingTimeline(recentFeedingHistoryList, [], 'No feeds recorded yet.');
         return;
     }
@@ -3805,44 +3801,10 @@ async function refreshRecentFeeding() {
             .filter((event) => event.status === 'completed' || event.status === 'running')
             .sort((a, b) => new Date(b.startedAt || 0) - new Date(a.startedAt || 0));
 
-        renderFeedingTimeline(recentFeedingList, feeds.slice(0, 2), 'No feeds recorded yet.');
         renderFeedingTimeline(recentFeedingHistoryList, feeds.slice(0, 3), 'No feeds recorded yet.');
     } catch (error) {
-        renderFeedingTimeline(recentFeedingList, [], error.message || 'Unable to load feeding history.');
         renderFeedingTimeline(recentFeedingHistoryList, [], error.message || 'Unable to load feeding history.');
     }
-}
-
-/** "Feed Now": request a one-off feed for the selected pet. */
-async function requestFeedNow() {
-    if (!feedNowButton) return;
-
-    const pet = selectedPet();
-    if (!pet) {
-        showMessage(feedNowMessage, 'Select a pet first.', 'error');
-        return;
-    }
-
-    feedNowButton.disabled = true;
-    showMessage(feedNowMessage, 'Requesting a feed…');
-
-    try {
-        const data = await apiRequest(`/api/owner/pets/${encodeURIComponent(pet.id)}/feed-now`, {
-            method: 'POST'
-        });
-        showMessage(feedNowMessage, data.message || 'Feed requested.', 'success');
-
-        // The feeder reports back asynchronously; refresh shortly after.
-        window.setTimeout(() => { void refreshRecentFeeding(); }, 5000);
-    } catch (error) {
-        showMessage(feedNowMessage, error.message || 'Unable to request a feed.', 'error');
-    } finally {
-        feedNowButton.disabled = false;
-    }
-}
-
-if (feedNowButton) {
-    feedNowButton.addEventListener('click', requestFeedNow);
 }
 
 /* --- Vet Notes / Clinic Updates --- */

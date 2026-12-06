@@ -66,13 +66,6 @@ const deviceSchema = new mongoose.Schema(
             default: false
         },
 
-        // Pending one-off feed request ("Feed Now").
-        // Set by the pet owner or veterinary staff; cleared when the device picks it up.
-        feedNowRequested: {
-            type: Boolean,
-            default: false
-        },
-
         // Version of the firmware running on the device.
         firmwareVersion: {
             type: String,

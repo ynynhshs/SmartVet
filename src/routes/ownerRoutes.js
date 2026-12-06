@@ -17,7 +17,6 @@ const Notification = require('../models/Notification');
 const PushSubscription = require('../models/PushSubscription');
 const FeedingEvent = require('../models/FeedingEvent');
 const FeedingSchedule = require('../models/FeedingSchedule');
-const Device = require('../models/Device');
 const ActivityRecord = require('../models/ActivityRecord');
 const ClinicUpdate = require('../models/ClinicUpdate');
 const { attachActors } = require('../services/actorService');
@@ -1127,56 +1126,6 @@ router.get('/feeding-schedules', async (req, res, next) => {
     }
 });
 
-// POST /api/owner/pets/:petId/feed-now
-/**
- * Owner-triggered manual feed. Flags every active feeder assigned to the pet
- * so it picks up a one-off feed on its next poll; no feeding event is written
- * here (the feeder reports the outcome back).
- */
-router.post('/pets/:petId/feed-now', async (req, res, next) => {
-    try {
-        const petId = req.params.petId;
-
-        if (!mongoose.isValidObjectId(petId)) {
-            return res.status(400).json({ success: false, message: 'A valid pet ID is required.' });
-        }
-
-        const pet = await Pet.findOne({ _id: petId, ownerUserId: req.user.id })
-            .select('_id name').lean();
-
-        if (!pet) {
-            return res.status(404).json({ success: false, message: 'Pet not found in your account.' });
-        }
-
-        const feeders = await Device.find({
-            petId: pet._id,
-            deviceType: 'feeder',
-            status: 'active'
-        }).select('_id');
-
-        if (feeders.length === 0) {
-            return res.status(404).json({
-                success: false,
-                message: 'No active feeder is connected to this pet.'
-            });
-        }
-
-        await Device.updateMany(
-            { _id: { $in: feeders.map((device) => device._id) } },
-            { $set: { feedNowRequested: true } }
-        );
-
-        return res.status(202).json({
-            success: true,
-            message: `Feed requested for ${pet.name}. The feeder will dispense on its next check.`,
-            petId: pet._id.toString(),
-            feederCount: feeders.length
-        });
-    } catch (error) {
-        return next(error);
-    }
-});
-
 // GET /api/owner/clinic-updates
 /**
  * List clinic updates (vet notes) for the authenticated owner's pets, newest
@@ -1185,20 +1134,25 @@ router.post('/pets/:petId/feed-now', async (req, res, next) => {
 router.get('/clinic-updates', async (req, res, next) => {
     try {
         const ownedPets = await Pet.find({ ownerUserId: req.user.id })
-            .select('_id').lean();
+            .select('_id name species registrationStatus verificationNotes verifiedAt updatedAt')
+            .lean();
         const ownedPetIds = ownedPets.map((pet) => pet._id);
 
         let filter = { ownerUserId: req.user.id, petId: { $in: ownedPetIds } };
+
+        // Pets to scan for veterinary verification notes (scoped the same way).
+        let notePets = ownedPets;
 
         if (req.query.petId !== undefined) {
             if (typeof req.query.petId !== 'string' || !mongoose.isValidObjectId(req.query.petId)) {
                 return res.status(400).json({ success: false, message: 'A valid pet ID is required.' });
             }
-            const owned = ownedPets.some((pet) => pet._id.toString() === req.query.petId);
+            const owned = ownedPets.find((pet) => pet._id.toString() === req.query.petId);
             if (!owned) {
                 return res.status(404).json({ success: false, message: 'Pet not found in your account.' });
             }
-            filter.petId = new mongoose.Types.ObjectId(req.query.petId);
+            filter.petId = owned._id;
+            notePets = [owned];
         }
 
         const updates = await ClinicUpdate.find(filter)
@@ -1207,19 +1161,40 @@ router.get('/clinic-updates', async (req, res, next) => {
             .limit(50)
             .lean();
 
+        // Clinic messages left by veterinary staff.
+        const clinicUpdates = updates.map((update) => ({
+            id: update._id.toString(),
+            pet: update.petId ? {
+                id: update.petId._id.toString(),
+                name: update.petId.name,
+                species: update.petId.species
+            } : null,
+            message: update.message,
+            source: 'clinic_update',
+            createdAt: update.createdAt
+        }));
+
+        // Veterinary verification notes recorded on the pet itself.
+        const verificationNotes = notePets
+            .filter((pet) => pet.registrationStatus === 'approved' && String(pet.verificationNotes || '').trim())
+            .map((pet) => ({
+                id: `verification-${pet._id.toString()}`,
+                pet: { id: pet._id.toString(), name: pet.name, species: pet.species },
+                message: pet.verificationNotes.trim(),
+                source: 'verification',
+                createdAt: pet.verifiedAt || pet.updatedAt || null
+            }));
+
+        const merged = [...clinicUpdates, ...verificationNotes].sort((a, b) => {
+            const timeA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+            const timeB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+            return timeB - timeA;
+        });
+
         return res.status(200).json({
             success: true,
-            count: updates.length,
-            updates: updates.map((update) => ({
-                id: update._id.toString(),
-                pet: update.petId ? {
-                    id: update.petId._id.toString(),
-                    name: update.petId.name,
-                    species: update.petId.species
-                } : null,
-                message: update.message,
-                createdAt: update.createdAt
-            }))
+            count: merged.length,
+            updates: merged
         });
     } catch (error) {
         return next(error);

@@ -3256,16 +3256,6 @@ body[data-theme="dark"] .quick-action::after {
 .feeding-timeline-time { color: var(--clay-heading); }
 .feeding-timeline-grams { font-weight: 700; color: var(--clay-muted); }
 
-.feed-now-button {
-    width: 100%;
-    margin-top: 8px;
-}
-
-.feed-now-message {
-    width: 100%;
-    margin: 6px 0 0;
-    font-size: 0.8rem;
-}
 
 /* Vet notes */
 .vet-notes-card {

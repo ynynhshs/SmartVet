@@ -158,7 +158,7 @@ body > header.site-header.clinic-header > .brand {
 
 .sidebar-eyebrow {
     color: var(--clay-blue);
-    font-size: 0.72rem;
+    font-size: 0.82rem;
     font-weight: 800;
     letter-spacing: 1.2px;
 }
@@ -248,7 +248,7 @@ body > header.site-header.clinic-header > .brand {
     border-radius: 11px;
     background: rgba(210, 230, 250, 0.85);
     color: var(--clay-heading);
-    font-size: 0.75rem;
+    font-size: 0.82rem;
     font-weight: 800;
 }
 
@@ -284,7 +284,7 @@ body > header.site-header.clinic-header > .brand {
 .sidebar-footer p {
     margin: 3px 0 0;
     color: var(--clay-muted);
-    font-size: 0.78rem;
+    font-size: 0.82rem;
 }
 
 /* Main Workspace */
@@ -322,7 +322,7 @@ main.clinic-main {
 .page-eyebrow {
     margin: 0;
     color: var(--clay-blue);
-    font-size: 0.72rem;
+    font-size: 0.82rem;
     font-weight: 800;
     letter-spacing: 1.2px;
 }
@@ -591,7 +591,7 @@ button:disabled {
     border-radius: 16px;
     background: var(--clay-amber);
     color: #614400;
-    font-size: 0.78rem;
+    font-size: 0.82rem;
     font-weight: 800;
     box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.8);
 }
@@ -773,6 +773,24 @@ button:disabled {
     background: #ffffff;
 }
 
+/* Feeding History status filter: comfortable, readable sizing. */
+#feedingEventsSection #feedingStatusFilter.inline-select {
+    min-width: 200px;
+    width: 200px;
+    height: 52px;
+    padding: 10px 16px;
+    font-size: 1rem;
+    font-weight: 600;
+    border-radius: 14px;
+    background-color: var(--clay-surface-card, #e4eefb);
+}
+
+#feedingEventsSection .feeding-controls .secondary {
+    height: 52px;
+    padding: 10px 18px;
+    font-size: 1rem;
+}
+
 .feeding-events-list {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
@@ -819,7 +837,7 @@ button:disabled {
     padding: 4px 12px;
     border: 2px solid rgba(255, 255, 255, 0.8);
     border-radius: 14px;
-    font-size: 0.78rem;
+    font-size: 0.82rem;
     font-weight: 800;
 }
 
@@ -974,7 +992,7 @@ button:disabled {
 .feeding-event-detail dt {
     margin: 0 0 5px;
     color: #58718e;
-    font-size: 0.78rem;
+    font-size: 0.82rem;
     font-weight: 700;
 }
 .feeding-event-detail dd {
@@ -1379,7 +1397,7 @@ body.theme-transitioning * {
     padding: 5px 11px;
     border: 1px solid transparent;
     border-radius: 999px;
-    font-size: 0.78rem;
+    font-size: 0.82rem;
     font-weight: 700;
     text-transform: capitalize;
     overflow-wrap: anywhere;
@@ -1941,7 +1959,7 @@ body[data-theme="dark"] .qr-details-grid dd {
 }
 
 .qr-detail-card dt {
-    font-size: 0.75rem;
+    font-size: 0.82rem;
     text-transform: uppercase;
     letter-spacing: 1px;
     color: var(--clay-muted);
@@ -2075,7 +2093,7 @@ body[data-theme="dark"] .qr-pet-id-badge {
 
 .qr-owner-eyebrow {
     color: var(--clay-blue);
-    font-size: 0.7rem;
+    font-size: 0.82rem;
     font-weight: 800;
     letter-spacing: 0.14em;
 }
@@ -2127,7 +2145,7 @@ body[data-theme="dark"] .qr-pet-id-badge {
 
 .qr-detail-label {
     color: var(--clay-muted);
-    font-size: 0.68rem;
+    font-size: 0.8rem;
     font-weight: 800;
     letter-spacing: 0.08em;
     text-transform: uppercase;
@@ -2365,7 +2383,7 @@ body[data-theme="dark"] .qr-owner-eyebrow {
 .clinic-report-table th {
     color: var(--clay-heading);
     background: var(--clay-surface-card);
-    font-size: 0.76rem;
+    font-size: 0.82rem;
     letter-spacing: 0.04em;
 }
 
@@ -2476,7 +2494,7 @@ body[data-theme="dark"] .clinic-report-table td {
 .smartvet-modal-section {
     margin: 2px 0 10px;
     color: var(--clay-blue);
-    font-size: 0.72rem;
+    font-size: 0.82rem;
     font-weight: 800;
     letter-spacing: 0.1em;
     text-transform: uppercase;
@@ -2537,7 +2555,7 @@ body[data-theme="dark"] .clinic-report-table td {
 .qr-vaccination-history-label {
     flex: 0 0 152px;
     color: var(--clay-muted);
-    font-size: 0.66rem;
+    font-size: 0.8rem;
     font-weight: 800;
     letter-spacing: 0.05em;
     text-transform: uppercase;
@@ -2686,7 +2704,7 @@ body[data-theme="dark"] .qr-vaccination-history-card {
     padding: 13px 12px;
     background: var(--clay-surface-subtle);
     color: var(--clay-muted);
-    font-size: 0.74rem;
+    font-size: 0.82rem;
     font-weight: 800;
     letter-spacing: 0.09em;
     text-align: left;
@@ -2778,7 +2796,7 @@ body[data-theme="dark"] .qr-vaccination-history-card {
 
 .smartvet-modal-body .form-group label span {
     color: var(--clay-muted);
-    font-size: 0.78rem;
+    font-size: 0.82rem;
     font-weight: 600;
 }
 
@@ -2837,7 +2855,7 @@ body[data-theme="dark"] .qr-vaccination-history-card {
         content: attr(data-label);
         display: block;
         color: var(--clay-muted);
-        font-size: 0.72rem;
+        font-size: 0.82rem;
         font-weight: 800;
         letter-spacing: 0.06em;
         text-transform: uppercase;
@@ -2901,7 +2919,7 @@ body[data-theme="dark"] .admin-table tr {
     border-radius: 14px;
     background: var(--clay-surface-subtle);
     color: var(--clay-heading);
-    font-size: 20px;
+    font-size: 1.25rem;
 }
 
 .theme-option-text {
@@ -2929,7 +2947,7 @@ body[data-theme="dark"] .admin-table tr {
     border-radius: 50%;
     background: var(--clay-blue);
     color: #ffffff;
-    font-size: 0.78rem;
+    font-size: 0.82rem;
     opacity: 0;
     transform: scale(0.7);
     transition:
@@ -3021,13 +3039,13 @@ body[data-theme="dark"] .admin-table tbody tr:hover {
 
 .line-axis-label {
     fill: var(--clay-muted);
-    font-size: 8px;
+    font-size: 0.5rem;
     font-weight: 700;
 }
 
 .line-value {
     fill: var(--clay-heading);
-    font-size: 8.5px;
+    font-size: 0.53125rem;
     font-weight: 800;
 }
 
@@ -3127,7 +3145,7 @@ body[data-theme="dark"] .line-point {
 
 .donut-center span {
     color: var(--clay-muted);
-    font-size: 0.76rem;
+    font-size: 0.82rem;
     font-weight: 800;
     letter-spacing: 0.07em;
     text-transform: uppercase;
@@ -3186,7 +3204,7 @@ body[data-theme="dark"] .line-point {
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 0.75rem;
+    font-size: 0.82rem;
     color: var(--clay-muted);
     flex-shrink: 0;
 }
@@ -3204,13 +3222,13 @@ body[data-theme="dark"] .line-point {
 }
 
 .pet-card .pet-meta {
-    font-size: 0.78rem;
+    font-size: 0.82rem;
     color: var(--clay-muted);
     margin: 0 0 4px;
 }
 
 .pet-card .pet-status {
-    font-size: 0.72rem;
+    font-size: 0.82rem;
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.06em;
@@ -3290,7 +3308,7 @@ body[data-theme="dark"] .line-point {
 }
 
 .activity-item .activity-time {
-    font-size: 0.68rem;
+    font-size: 0.8rem;
     font-weight: 700;
     color: var(--clay-muted);
     text-transform: uppercase;
@@ -3434,7 +3452,7 @@ body[data-theme="dark"] .line-point {
 }
 
 .schedule-feeder-group .field-hint {
-    font-size: 0.78rem;
+    font-size: 0.82rem;
     margin: 2px 0 0;
 }
 
@@ -3530,7 +3548,7 @@ body[data-theme="dark"] .line-point {
     border: 2px solid rgba(255, 255, 255, 0.18);
     background: rgba(255, 255, 255, 0.04);
     color: var(--clay-text);
-    font-size: 0.78rem;
+    font-size: 0.82rem;
     font-weight: 600;
     cursor: pointer;
     transition: background 0.2s ease, border-color 0.2s ease;
@@ -3704,7 +3722,7 @@ body[data-theme="dark"] .line-point {
 }
 
 .schedule-time-24 {
-    font-size: 0.75rem;
+    font-size: 0.82rem;
     color: var(--clay-muted);
     font-variant-numeric: tabular-nums;
 }
@@ -3728,7 +3746,7 @@ body[data-theme="dark"] .line-point {
 .schedule-status {
     padding: 4px 12px;
     border-radius: 999px;
-    font-size: 0.72rem;
+    font-size: 0.82rem;
     font-weight: 800;
     text-transform: uppercase;
     letter-spacing: 0.04em;
@@ -3757,7 +3775,7 @@ body[data-theme="dark"] .line-point {
     padding: 4px 12px;
     border: 2px solid rgba(255, 255, 255, 0.3);
     border-radius: 20px;
-    font-size: 0.75rem;
+    font-size: 0.82rem;
     font-weight: 700;
     color: var(--clay-text);
     background: rgba(255, 255, 255, 0.08);
@@ -3776,7 +3794,7 @@ body[data-theme="dark"] .line-point {
 }
 
 .schedule-utc {
-    font-size: 0.75rem;
+    font-size: 0.82rem;
     color: var(--clay-muted);
     font-variant-numeric: tabular-nums;
 }
@@ -3860,7 +3878,7 @@ body[data-theme="dark"] .line-point {
         gap: 16px;
     }
     .schedule-time-24 {
-        font-size: 0.72rem;
+        font-size: 0.82rem;
     }
 }
 
@@ -3923,7 +3941,7 @@ body[data-theme="dark"] .line-point {
     margin: 6px 0 10px;
     padding: 5px 12px;
     border-radius: 999px;
-    font-size: 0.78rem;
+    font-size: 0.82rem;
     font-weight: 700;
     text-transform: capitalize;
     border: 1px solid rgba(23, 58, 96, 0.15);
@@ -3944,7 +3962,7 @@ body[data-theme="dark"] .line-point {
 }
 #feedingEventsHistory .feeding-event-detail dt {
     margin: 0 0 4px;
-    font-size: 0.72rem;
+    font-size: 0.82rem;
     font-weight: 700;
     letter-spacing: 0.02em;
     text-transform: uppercase;
@@ -3976,13 +3994,15 @@ body[data-theme="dark"] .line-point {
 #petList.clinic-pet-list {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+    grid-auto-rows: 1fr;
     gap: 18px;
-    align-items: start;
+    align-items: stretch;
 }
 #petList .pet-card {
     display: flex;
     flex-direction: column;
     width: 100%;
+    height: 100%;
     max-width: none;
     min-width: 0;
     box-sizing: border-box;
@@ -4046,7 +4066,7 @@ body[data-theme="dark"] .line-point {
 }
 #petList .pending-pet-info dt {
     margin: 0 0 4px;
-    font-size: 0.72rem;
+    font-size: 0.82rem;
     font-weight: 700;
     letter-spacing: 0.02em;
     text-transform: uppercase;
@@ -4065,7 +4085,7 @@ body[data-theme="dark"] .line-point {
     margin: 2px 0 12px;
     padding: 5px 12px;
     border-radius: 999px;
-    font-size: 0.78rem;
+    font-size: 0.82rem;
     font-weight: 700;
     text-transform: capitalize;
     border: 1px solid rgba(23, 58, 96, 0.15);
@@ -4214,5 +4234,395 @@ body[data-theme="dark"] .line-point {
     #feedingSchedulesSection .feeding-schedules-list .schedule-card:hover { transform: none; }
 }
 
-.clinic-update-form { display: grid; gap: 12px; max-width: 640px; }
-.clinic-update-form .form-actions { margin-top: 4px; }
+/* ==========================================
+   READABILITY: larger type across the clinic
+   ========================================== */
+
+/* Bigger root scales every rem-based size up proportionally. */
+html {
+    font-size: 19px;
+}
+
+body {
+    font-size: 1rem;
+    line-height: 1.65;
+    color: var(--clay-text);
+}
+
+/* Baseline for any unstyled text inside the workspace. */
+.clinic-view {
+    font-size: 1rem;
+}
+
+/* Never render form controls smaller than body text. */
+.clinic-view input,
+.clinic-view select,
+.clinic-view textarea,
+.clinic-view button {
+    font-size: 1rem;
+    font-family: inherit;
+}
+
+/* Labels readable at a glance. */
+.clinic-view label {
+    font-size: 0.95rem;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+}
+
+/* Table content. */
+.clinic-view table {
+    font-size: 0.95rem;
+}
+.clinic-view th {
+    font-size: 0.9rem;
+}
+.clinic-view td {
+    font-size: 0.95rem;
+}
+
+/* Muted text stays secondary but readable. */
+.muted {
+    color: var(--clay-muted);
+    font-size: 0.9rem;
+}
+
+/* ==========================================
+   VET NOTES & CLINIC UPDATES PANEL
+   ========================================== */
+
+#clinicUpdatePanel {
+    margin-top: 24px;
+}
+
+#clinicUpdatePanel .section-heading h2 {
+    margin: 0 0 4px;
+    color: var(--clay-heading);
+    font-size: 1.25rem;
+}
+
+#clinicUpdatePanel .section-heading p {
+    margin: 0;
+}
+
+.clinic-update-form {
+    display: grid;
+    gap: 16px;
+    max-width: 720px;
+    margin-top: 4px;
+}
+
+.clinic-update-form .form-field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 0;
+}
+
+.clinic-update-form .form-field label {
+    color: var(--clay-heading);
+    font-size: 0.95rem;
+    font-weight: 700;
+}
+
+.clinic-update-form .form-field select,
+.clinic-update-form .form-field textarea,
+.clinic-update-form .form-field input {
+    width: 100%;
+    padding: 12px 14px;
+    border: 2px solid rgba(23, 58, 96, 0.16);
+    border-radius: 14px;
+    background: var(--clay-surface-card);
+    color: var(--clay-text);
+    font-size: 1rem;
+    line-height: 1.5;
+    outline: none;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+}
+
+.clinic-update-form .form-field textarea {
+    min-height: 96px;
+    resize: vertical;
+}
+
+.clinic-update-form .form-field select:focus,
+.clinic-update-form .form-field textarea:focus,
+.clinic-update-form .form-field input:focus {
+    border-color: var(--clay-blue, #2389e0);
+    box-shadow: 0 0 0 3px rgba(35, 137, 224, 0.18);
+    background: #fff;
+}
+
+.clinic-update-form .form-actions {
+    margin: 4px 0 0;
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.clinic-update-form .form-actions .primary-button {
+    padding: 12px 22px;
+    font-size: 1rem;
+    font-weight: 700;
+    border-radius: 14px;
+}
+
+.clinic-update-form .message {
+    margin: 0;
+    min-height: 1.4em;
+    font-size: 0.95rem;
+}
+
+body[data-theme="dark"] .clinic-update-form .form-field select,
+body[data-theme="dark"] .clinic-update-form .form-field textarea,
+body[data-theme="dark"] .clinic-update-form .form-field input {
+    background: rgba(255, 255, 255, 0.06);
+    border-color: rgba(255, 255, 255, 0.18);
+    color: var(--clay-text);
+}
+
+/* ==========================================
+   FINAL POLISH (clinic workspace)
+   ========================================== */
+
+/* Consistent card surfaces. */
+.workspace-panel,
+.clinic-stat-card,
+.stat-card {
+    border-radius: 22px;
+}
+
+.workspace-panel {
+    padding: 26px;
+}
+
+/* Page headings. */
+.clinic-view .page-heading h1,
+.clinic-view h1 {
+    font-size: clamp(1.6rem, 2.2vw, 2.1rem);
+    line-height: 1.2;
+    margin: 0 0 8px;
+    color: var(--clay-heading);
+}
+
+.clinic-view .page-eyebrow {
+    font-size: 0.8rem;
+    letter-spacing: 0.12em;
+    font-weight: 800;
+    color: var(--clay-muted);
+    text-transform: uppercase;
+}
+
+.clinic-view .page-heading .muted,
+.clinic-view .page-heading p.muted {
+    font-size: 1rem;
+    line-height: 1.55;
+    color: var(--clay-muted);
+}
+
+/* Section headings inside panels. */
+.workspace-panel .section-heading h2,
+.workspace-panel h2 {
+    font-size: 1.2rem;
+    line-height: 1.25;
+    color: var(--clay-heading);
+    margin-top: 0;
+}
+
+/* Buttons: consistent size + comfortable hit targets. */
+.primary-button,
+.secondary-button,
+.quick-action,
+.nav-item,
+.nav-subitem {
+    font-size: 1rem;
+}
+
+.primary-button,
+.secondary-button {
+    padding: 12px 20px;
+    border-radius: 14px;
+    font-weight: 700;
+    min-height: 46px;
+}
+
+.nav-item {
+    font-size: 1rem;
+    padding: 12px 14px;
+    border-radius: 14px;
+}
+
+.nav-subitem {
+    font-size: 0.95rem;
+}
+
+/* Quick actions readable. */
+.quick-action strong { font-size: 1rem; }
+.quick-action small { font-size: 0.9rem; line-height: 1.45; }
+
+/* Stat cards readable. */
+.clinic-stat-card .stat-value,
+.stat-card strong,
+.clinic-stat-card strong { font-size: 1.8rem; }
+.clinic-stat-card .stat-label,
+.stat-label { font-size: 0.9rem; }
+.clinic-stat-card .stat-subtext { font-size: 0.85rem; }
+
+/* Sidebar brand + nav. */
+.sidebar-eyebrow,
+.page-eyebrow { letter-spacing: 0.1em; }
+
+/* Focus visibility everywhere. */
+.clinic-view :focus-visible,
+button:focus-visible,
+a:focus-visible {
+    outline: 3px solid rgba(35, 137, 224, 0.55);
+    outline-offset: 2px;
+    border-radius: 10px;
+}
+
+/* Smooth, restrained transitions. */
+.workspace-panel,
+.clinic-stat-card,
+.stat-card,
+.quick-action,
+.nav-item,
+.primary-button,
+.secondary-button {
+    transition: background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .workspace-panel, .clinic-stat-card, .stat-card, .quick-action, .nav-item, .primary-button, .secondary-button {
+        transition: none;
+    }
+}
+
+/* Tables: comfortable rows + readable borders. */
+.clinic-view table { border-collapse: collapse; width: 100%; }
+.clinic-view th,
+.clinic-view td {
+    padding: 12px 14px;
+    border-bottom: 1px solid rgba(23, 58, 96, 0.12);
+    vertical-align: middle;
+}
+
+/* Scrollbars. */
+.clinic-view ::-webkit-scrollbar { width: 10px; height: 10px; }
+.clinic-view ::-webkit-scrollbar-thumb {
+    background: rgba(35, 137, 224, 0.35);
+    border-radius: 8px;
+}
+
+/* Feeding History table. */
+.feeding-table-wrap {
+    width: 100%;
+    overflow-x: auto;
+    border-radius: 16px;
+    border: 1px solid rgba(23, 58, 96, 0.12);
+    background: var(--clay-surface-card, #fff);
+}
+
+table.feeding-events-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.92rem;
+    min-width: 980px;
+}
+
+.feeding-events-table-container {
+    width: 100%;
+    margin-top: 16px;
+    min-width: 0;
+}
+
+.feeding-events-table thead th {
+    position: sticky;
+    top: 0;
+    background: var(--clay-surface-subtle, #d9eafc);
+    color: var(--clay-heading, #14314c);
+    font-size: 0.82rem;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    text-align: left;
+    padding: 12px 14px;
+    border-bottom: 2px solid rgba(23, 58, 96, 0.14);
+    white-space: nowrap;
+}
+
+.feeding-events-table tbody td {
+    padding: 12px 14px;
+    border-bottom: 1px solid rgba(23, 58, 96, 0.08);
+    vertical-align: middle;
+    color: var(--clay-text, #23425e);
+}
+
+.feeding-events-table tbody tr:nth-child(even) {
+    background: rgba(23, 58, 96, 0.03);
+}
+
+.feeding-events-table tbody tr:hover {
+    background: rgba(35, 137, 224, 0.08);
+}
+
+.feeding-events-table tbody tr:last-child td {
+    border-bottom: none;
+}
+
+body[data-theme="dark"] .feeding-table-wrap { border-color: rgba(255, 255, 255, 0.14); }
+body[data-theme="dark"] .feeding-events-table tbody tr:nth-child(even) { background: rgba(255, 255, 255, 0.03); }
+body[data-theme="dark"] .feeding-events-table tbody td { border-bottom-color: rgba(255, 255, 255, 0.08); }
+
+/* Dark theme parity for the added panels. */
+body[data-theme="dark"] #clinicUpdatePanel {
+    background: var(--clay-surface);
+}
+
+/* Recently sent updates list. */
+.clinic-update-recent {
+    margin-top: 20px;
+    padding-top: 16px;
+    border-top: 1px solid rgba(23, 58, 96, 0.12);
+    max-width: 720px;
+}
+
+.clinic-update-recent-title {
+    margin: 0 0 10px;
+    font-size: 1.05rem;
+    color: var(--clay-heading);
+}
+
+.clinic-update-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 10px;
+}
+
+.clinic-update-item {
+    padding: 12px 14px;
+    border-radius: 14px;
+    background: var(--clay-surface-card);
+    border: 1px solid rgba(23, 58, 96, 0.1);
+}
+
+.clinic-update-item-message {
+    margin: 0 0 4px;
+    font-size: 0.98rem;
+    color: var(--clay-text);
+    line-height: 1.5;
+}
+
+.clinic-update-item-meta {
+    font-size: 0.85rem;
+}
+
+.clinic-update-empty {
+    font-size: 0.95rem;
+}
+
+
+#feedingSchedulesSection .input-field[readonly], #feedingSchedulesSection input[readonly] { background: rgba(23,58,96,0.05); color: var(--clay-muted); cursor: default; border-style: dashed; }
+#feedingSchedulesSection .field-hint { margin-top: 6px; font-size: 0.85rem; }

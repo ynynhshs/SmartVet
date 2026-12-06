@@ -75,12 +75,15 @@
                 <span>Registration review</span>
             </button>
 
+            <!-- Administrator-only areas. Hidden for veterinary_staff. -->
             <button
                 type="button"
-                class="nav-item"
-                data-view="feedingEvents">
-                <span class="nav-icon" aria-hidden="true">🍽️</span>
-                <span>Feeding history</span>
+                class="nav-item nav-administrator"
+                data-view="deviceRegistry"
+                data-administrator-only
+                hidden>
+                <span class="nav-icon" aria-hidden="true">📟</span>
+                <span>Device Registry</span>
             </button>
 
             <button
@@ -91,17 +94,19 @@
                 <span>Device Management</span>
             </button>
 
-            <button type="button" class="nav-item" data-view="reports">
-                <span class="nav-icon" aria-hidden="true">📊</span>
-                <span>Reports & Exports</span>
-            </button>
-
             <button type="button" class="nav-item" data-view="feedingSchedules">
                 <span class="nav-icon" aria-hidden="true">🕒</span>
                 <span>Feeding Schedules</span>
             </button>
 
-            <!-- Administrator-only areas. Hidden for veterinary_staff. -->
+            <button
+                type="button"
+                class="nav-item"
+                data-view="feedingEvents">
+                <span class="nav-icon" aria-hidden="true">🍽️</span>
+                <span>Feeding History</span>
+            </button>
+
             <button
                 type="button"
                 class="nav-item nav-administrator"
@@ -122,14 +127,9 @@
                 <span>System Settings</span>
             </button>
 
-            <button
-                type="button"
-                class="nav-item nav-administrator"
-                data-view="deviceRegistry"
-                data-administrator-only
-                hidden>
-                <span class="nav-icon" aria-hidden="true">📟</span>
-                <span>Device Registry</span>
+            <button type="button" class="nav-item" data-view="reports">
+                <span class="nav-icon" aria-hidden="true">📊</span>
+                <span>Reports & Exports</span>
             </button>
 
             <button
@@ -364,6 +364,13 @@
 
                     <p id="clinicUpdateMessageStatus" class="message" role="status" aria-live="polite"></p>
                 </form>
+
+                <div class="clinic-update-recent">
+                    <h3 class="clinic-update-recent-title">Recently sent</h3>
+                    <ul class="clinic-update-list" id="clinicUpdateList" aria-live="polite">
+                        <li class="clinic-update-empty muted">No clinic updates sent yet.</li>
+                    </ul>
+                </div>
             </section>
 
         </section>
@@ -913,7 +920,7 @@
 
                 <div
                     id="feedingEventsHistory"
-                    class="feeding-events-list"
+                    class="feeding-events-table-container"
                     aria-live="polite"
                     aria-busy="false">
                     <p class="muted">
@@ -961,19 +968,51 @@
                 </div>
 
                 <div class="schedule-create-form">
+                    <div class="form-group">
+                        <label for="schedulePetSelect">Pet</label>
+                        <select id="schedulePetSelect" class="input-field">
+                            <option value="">Choose a verified pet…</option>
+                        </select>
+                        <input type="hidden" id="schedulePetId" value="">
+                        <p class="field-hint muted">
+                            Choose a pet to auto-fill its breed, age and recommended feeding amount.
+                        </p>
+                    </div>
+
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="scheduleBreed">Breed</label>
+                            <input
+                                type="text"
+                                id="scheduleBreed"
+                                class="input-field"
+                                readonly
+                                aria-readonly="true"
+                                tabindex="-1"
+                                placeholder="Selected pet's breed">
+                        </div>
+
+                        <div class="form-group">
+                            <label for="scheduleAge">Age (years)</label>
+                            <input
+                                type="text"
+                                id="scheduleAge"
+                                class="input-field"
+                                readonly
+                                aria-readonly="true"
+                                tabindex="-1"
+                                placeholder="Selected pet's age">
+                        </div>
+                    </div>
+
                     <div class="form-group schedule-feeder-group">
                         <label for="scheduleDeviceId">Feeder</label>
                         <select id="scheduleDeviceId" class="input-field">
                             <option value="">Choose an active feeder…</option>
                         </select>
                         <p class="field-hint muted" id="scheduleFeederPet">
-                            Pick a feeder to see its assigned pet.
+                            Pick a feeder assigned to this pet.
                         </p>
-                    </div>
-
-                    <div class="form-group">
-                        <label for="schedulePetId">Pet (hidden)</label>
-                        <input type="hidden" id="schedulePetId" value="">
                     </div>
 
                     <div class="form-row">
@@ -995,7 +1034,13 @@
                                 min="1"
                                 max="5000"
                                 step="1"
-                                placeholder="e.g. 50">
+                                readonly
+                                aria-readonly="true"
+                                tabindex="-1"
+                                placeholder="Auto from breed &amp; age">
+                            <p class="field-hint muted" id="scheduleAmountHint">
+                                Automatically calculated from the pet's breed and age.
+                            </p>
                         </div>
                     </div>
 
