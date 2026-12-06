@@ -11,6 +11,7 @@ const { attachActors } = require('../services/actorService');
 const { computeFeedTimeUtc } = require('../utils/scheduleTime');
 const { computeFeedingGrams } = require('../utils/feedingPortion');
 const { petAge } = require('../utils/petAge');
+const { clinicDateString } = require('../utils/clinicDate');
 
 const {
     requireAuth,
@@ -69,7 +70,7 @@ function validateRequest(req, res) {
          } : null,
          timeOfDay: schedule.timeOfDay,
          feedTimeUtc: computeFeedTimeUtc(schedule.timeOfDay, schedule.timezone),
-         daysOfWeek: schedule.daysOfWeek,
+         date: schedule.date,
          amountGrams: schedule.amountGrams,
          timezone: schedule.timezone,
          isActive: schedule.isActive,
@@ -135,25 +136,13 @@ router.post(
             .matches(/^([01]\d|2[0-3]):[0-5]\d$/)
             .withMessage('Feeding time must use HH:mm format.'),
 
-        body('daysOfWeek')
-            .isArray({ min: 1 })
-            .withMessage('Select at least one feeding day.')
-            .bail()
-            .custom((days) => {
-                if (!days.every(
-                    (day) => Number.isInteger(day) && day >= 0 && day <= 6
-                )) {
-                    throw new Error(
-                        'Feeding days must be integers from 0 to 6.'
-                    );
-                }
-
-                if (new Set(days).size !== days.length) {
-                    throw new Error('Feeding days cannot contain duplicates.');
-                }
-
-                return true;
-            }),
+        // Daily plan slot: `timeOfDay` on `date`. Only filled slots are sent.
+        body('date')
+            .optional()
+            .isString()
+            .trim()
+            .matches(/^\d{4}-\d{2}-\d{2}$/)
+            .withMessage('Feeding date must use YYYY-MM-DD format.'),
 
         // amountGrams is read-only on the clinic UI and recomputed server-side
         // from the pet's breed + age; any supplied value is ignored.
@@ -183,7 +172,7 @@ router.post(
                 petId,
                 deviceId,
                 timeOfDay,
-                daysOfWeek,
+                date,
                 timezone
             } = req.body;
 
@@ -200,19 +189,20 @@ router.post(
                 });
             }
 
-            // The assigned feeder must be active and linked to this pet.
+            // The feeder must be an active automatic feeder. Feeders are
+            // universal (not assigned to a pet); which pet is fed is decided
+            // by the schedule's `petId`, not the device.
             const feeder = await Device.findOne({
                 _id: deviceId,
                 deviceType: 'feeder',
-                status: 'active',
-                petId: pet._id
+                status: 'active'
             }).select('_id deviceCode deviceType status');
 
             if (!feeder) {
                 return res.status(400).json({
                     success: false,
                     message:
-                        'Select an active feeder assigned to the same verified pet.'
+                        'Select an active automatic feeder.'
                 });
             }
 
@@ -227,7 +217,8 @@ router.post(
                 petId: pet._id,
                 deviceId: feeder._id,
                 timeOfDay,
-                daysOfWeek,
+                // Defaults to today (clinic timezone); a plan applies only to its date.
+                date: date || clinicDateString(),
                 amountGrams,
                 timezone: timezone || 'Asia/Manila',
                 isActive: true,

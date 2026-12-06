@@ -970,6 +970,53 @@ function createPetCard(pet) {
 
     cardBack.appendChild(detailsGrid);
 
+    // Veterinary review status + rejection reason (e.g. needs_verification).
+    if (pet.registrationStatus !== 'approved') {
+        const reviewBox = document.createElement('div');
+        reviewBox.className = 'pet-review-box';
+
+        const reviewLabel = document.createElement('span');
+        reviewLabel.className = 'detail-label';
+        reviewLabel.textContent = pet.registrationStatus === 'needs_verification'
+            ? 'Not approved — reason from the veterinary clinic'
+            : 'Pending veterinary review';
+        reviewBox.appendChild(reviewLabel);
+
+        if (pet.verificationNotes) {
+            const reviewNote = document.createElement('p');
+            reviewNote.className = 'pet-review-note';
+            reviewNote.textContent = pet.verificationNotes;
+            reviewBox.appendChild(reviewNote);
+        }
+
+        // Rejected pets can be corrected + resubmitted for review.
+        if (pet.registrationStatus === 'needs_verification') {
+            const resubmitButton = document.createElement('button');
+            resubmitButton.type = 'button';
+            resubmitButton.className = 'primary-button pet-resubmit-button';
+            resubmitButton.textContent = 'Resubmit registration';
+            resubmitButton.addEventListener('click', (e) => {
+                e.stopPropagation();
+                // Let the owner fix details first, then resubmit.
+                openEditPetDialog(pet, { resubmit: true });
+            });
+            reviewBox.appendChild(resubmitButton);
+
+            // Also allow a one-click resubmit without editing.
+            const resubmitNow = document.createElement('button');
+            resubmitNow.type = 'button';
+            resubmitNow.className = 'secondary-button pet-resubmit-button';
+            resubmitNow.textContent = 'Resubmit as-is';
+            resubmitNow.addEventListener('click', async (e) => {
+                e.stopPropagation();
+                await resubmitPetRegistration(pet.id, resubmitNow);
+            });
+            reviewBox.appendChild(resubmitNow);
+        }
+
+        cardBack.appendChild(reviewBox);
+    }
+
     // Update pet information.
     const editButton = document.createElement('button');
     editButton.type = 'button';
@@ -2291,10 +2338,13 @@ if (editPetDob) {
 }
 
 /** Opens the edit dialog pre-filled with a registered pet's details. */
-function openEditPetDialog(pet) {
+let editPetResubmitMode = false;
+
+function openEditPetDialog(pet, options = {}) {
     if (!editPetDialog || !editPetForm || !pet) return;
 
     editPetRegistrationCalendar = petRegistrationCalendarString(pet);
+    editPetResubmitMode = Boolean(options.resubmit);
 
     editPetId.value = pet.id || '';
     editPetName.value = pet.name || '';
@@ -2321,6 +2371,7 @@ function openEditPetDialog(pet) {
 function closeEditPetDialog() {
     if (!editPetDialog) return;
 
+    editPetResubmitMode = false;
     resetEditPetPhotoControls();
     revokeEditPetCurrentPhoto();
 
@@ -2478,6 +2529,12 @@ editPetForm?.addEventListener('submit', async (event) => {
             body: formData
         });
 
+        // Rejected pets: save edits, then resubmit for veterinary review.
+        if (editPetResubmitMode) {
+            await apiRequest(`/api/owner/pets/${encodeURIComponent(petId)}/resubmit`, { method: 'POST' });
+            editPetResubmitMode = false;
+        }
+
         showMessage(editPetMessage, data.message || 'Pet information updated successfully.', 'success');
         closeEditPetDialog();
         await loadPets();
@@ -2490,6 +2547,23 @@ editPetForm?.addEventListener('submit', async (event) => {
 });
 
 refreshNotificationsButton.addEventListener('click', loadNotifications);
+
+/** Resubmit a rejected (needs_verification) pet for veterinary review. */
+async function resubmitPetRegistration(petId, button) {
+    if (!petId) return;
+
+    const originalLabel = button ? button.textContent : '';
+    if (button) { button.disabled = true; button.textContent = 'Resubmitting...'; }
+
+    try {
+        await apiRequest(`/api/owner/pets/${encodeURIComponent(petId)}/resubmit`, { method: 'POST' });
+        await loadPets();
+        showMessage(petsMessage, 'Registration resubmitted for veterinary review.', 'success');
+    } catch (error) {
+        showMessage(petsMessage, error.message || 'Unable to resubmit registration.', 'error');
+        if (button) { button.disabled = false; button.textContent = originalLabel; }
+    }
+}
 
 
 const feedingHistoryNavButton = document.querySelector('[data-view="feeding"]');

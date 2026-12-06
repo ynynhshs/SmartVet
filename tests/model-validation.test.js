@@ -89,7 +89,7 @@ const validVaccination = {
 const validSchedule = {
     petId,
     timeOfDay: '08:00',
-    daysOfWeek: [0, 1, 2, 3, 4, 5, 6],
+    date: '2026-12-07',
     amountGrams: 35,
     timezone: 'Asia/Manila',
     createdBy: veterinaryId

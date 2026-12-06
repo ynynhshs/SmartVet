@@ -3102,8 +3102,8 @@ body[data-theme="dark"] .quick-action::after {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 72px;
-    height: 72px;
+    width: 96px;
+    height: 96px;
     border-radius: 50%;
     overflow: hidden;
     background: var(--clay-surface-card);
@@ -3117,7 +3117,7 @@ body[data-theme="dark"] .quick-action::after {
 }
 
 .pet-snapshot-initial {
-    font-size: 1.6rem;
+    font-size: 2.1rem;
     font-weight: 700;
     color: var(--clay-muted);
 }
@@ -3306,5 +3306,54 @@ body[data-theme="dark"] .pet-snapshot-avatar {
     .overview-stats { grid-template-columns: 1fr; }
     .peace-of-mind-grid { grid-template-columns: 1fr; }
     .pet-snapshot-row { gap: 10px; }
-    .pet-snapshot-avatar { width: 60px; height: 60px; }
+    .pet-snapshot-avatar { width: 76px; height: 76px; }
+}
+
+.pet-review-box { margin-top: 10px; padding: 12px; border-radius: 12px; background: rgba(224,124,48,0.10); border: 1px solid rgba(224,124,48,0.25); display: flex; flex-direction: column; gap: 8px; }
+.pet-review-note { margin: 0; font-size: 0.9rem; color: var(--clay-heading); line-height: 1.5; }
+.pet-resubmit-button { width: 100%; margin-top: 4px; }
+
+.pet-snapshot-item { gap: 8px; } .pet-snapshot-name { font-size: 0.9rem; max-width: 110px; }
+
+/* ==========================================
+   DARK MODE READABILITY (final polish)
+   ========================================== */
+body[data-theme="dark"] .workspace-panel,
+body[data-theme="dark"] .stat-card,
+body[data-theme="dark"] .pom-card,
+body[data-theme="dark"] .pet-review-box,
+body[data-theme="dark"] .pet-card,
+body[data-theme="dark"] .owner-notification-card,
+body[data-theme="dark"] .owner-feeding-event-card {
+    background: var(--clay-surface-card);
+    color: var(--clay-text);
+    border-color: #2b3d53;
+}
+body[data-theme="dark"] .muted,
+body[data-theme="dark"] .stat-label,
+body[data-theme="dark"] .stat-description,
+body[data-theme="dark"] .stat-subtext,
+body[data-theme="dark"] .field-hint,
+body[data-theme="dark"] .form-help,
+body[data-theme="dark"] .detail-label,
+body[data-theme="dark"] .pet-snapshot-initial,
+body[data-theme="dark"] .pet-snapshot-name {
+    color: var(--clay-muted);
+}
+body[data-theme="dark"] h1, body[data-theme="dark"] h2, body[data-theme="dark"] h3, body[data-theme="dark"] h4,
+body[data-theme="dark"] strong, body[data-theme="dark"] .stat-card strong, body[data-theme="dark"] .detail-value, body[data-theme="dark"] label {
+    color: var(--clay-heading);
+}
+body[data-theme="dark"] .pet-review-note,
+body[data-theme="dark"] .vet-note-message,
+body[data-theme="dark"] .feeding-timeline-time {
+    color: var(--clay-text);
+}
+body[data-theme="dark"] .feeding-timeline-item, body[data-theme="dark"] .vet-note-item { border-color: rgba(255,255,255,0.12); }
+body[data-theme="dark"] .pet-snapshot-avatar,
+body[data-theme="dark"] .pet-snapshot-item.is-selected .pet-snapshot-avatar {
+    background: var(--clay-surface-subtle); border-color: #40536a;
+}
+body[data-theme="dark"] .message, body[data-theme="dark"] .form-message {
+    color: var(--clay-text);
 }

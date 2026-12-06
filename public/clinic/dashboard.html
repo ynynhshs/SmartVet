@@ -221,7 +221,7 @@
                     <p class="muted">No pending approvals yet.</p>
                 </div>
 
-                <div class="section-heading" style="margin-top:24px">
+                <div class="section-heading recent-patient-heading">
                     <div>
                         <h2>Recent Patient History</h2>
                         <p class="muted">
@@ -239,41 +239,10 @@
             <!-- Preserve compatibility with existing dashboard JavaScript -->
             <span id="approvedCount" hidden>—</span>
 
-            <!-- Vaccination attention list -->
-            <section class="workspace-panel history-section">
-                <div class="section-heading">
-                    <div>
-                        <h2>Vaccination Attention List</h2>
-                        <p class="muted">
-                            Review overdue and upcoming vaccination dates.
-                        </p>
-                    </div>
-                </div>
-
-                <div class="skeleton-table-wrap">
-                    <table class="skeleton-table">
-                        <thead>
-                            <tr>
-                                <th>Pet / Patient ID</th>
-                                <th>Vaccine</th>
-                                <th>Due Date</th>
-                                <th>Status</th>
-                            </tr>
-                        </thead>
-
-                        <tbody id="vaccinationAttentionTableBody">
-                            <tr>
-                                <td colspan="4" class="muted">
-                                    Vaccination attention records will appear here.
-                                </td>
-                            </tr>
-                        </tbody>
-                    </table>
-                </div>
-            </section>
+            <!-- Vaccination attention list removed. -->
 
             <!-- Keep the existing quick actions -->
-            <section class="workspace-panel">
+            <section class="workspace-panel quick-actions-panel">
                 <div class="section-heading">
                     <div>
                         <h2>Quick Actions</h2>
@@ -1011,56 +980,48 @@
                             <option value="">Choose an active feeder…</option>
                         </select>
                         <p class="field-hint muted" id="scheduleFeederPet">
-                            Pick a feeder assigned to this pet.
+                            Pick an active automatic feeder (feeders are universal, not pet-assigned).
                         </p>
                     </div>
 
-                    <div class="form-row">
-                        <div class="form-group">
-                            <label for="scheduleTimeOfDay">Feeding Time</label>
-                            <input
-                                type="time"
-                                id="scheduleTimeOfDay"
-                                class="input-field"
-                                placeholder="e.g. 23:30">
-                        </div>
-
-                        <div class="form-group">
-                            <label for="scheduleAmountGrams">Amount (g)</label>
-                            <input
-                                type="number"
-                                id="scheduleAmountGrams"
-                                class="input-field"
-                                min="1"
-                                max="5000"
-                                step="1"
-                                readonly
-                                aria-readonly="true"
-                                tabindex="-1"
-                                placeholder="Auto from breed &amp; age">
-                            <p class="field-hint muted" id="scheduleAmountHint">
-                                Automatically calculated from the pet's breed and age.
-                            </p>
-                        </div>
+                    <div class="form-group">
+                        <label for="scheduleDate">Date</label>
+                        <input
+                            type="date"
+                            id="scheduleDate"
+                            class="input-field"
+                            readonly
+                            aria-readonly="true"
+                            tabindex="-1">
+                        <p class="field-hint muted">Daily plan applies to today only.</p>
                     </div>
 
+                    <!-- Daily feeding plan: up to 4 time slots. Only filled slots are saved. -->
                     <div class="form-group">
-                        <label for="scheduleDaysOfWeek">Days</label>
-                        <div class="day-checkboxes" id="scheduleDaysOfWeek" role="group" aria-label="Feeding days">
-                            <label class="day-checkbox"><input type="checkbox" value="0"> Sun</label>
-                            <label class="day-checkbox"><input type="checkbox" value="1"> Mon</label>
-                            <label class="day-checkbox"><input type="checkbox" value="2"> Tue</label>
-                            <label class="day-checkbox"><input type="checkbox" value="3"> Wed</label>
-                            <label class="day-checkbox"><input type="checkbox" value="4"> Thu</label>
-                            <label class="day-checkbox"><input type="checkbox" value="5"> Fri</label>
-                            <label class="day-checkbox"><input type="checkbox" value="6"> Sat</label>
+                        <label>Feeding slots <span class="muted">(time · auto amount)</span></label>
+                        <div class="schedule-slots" id="scheduleSlots">
+                            <div class="schedule-slot" data-slot="1">
+                                <span class="slot-label">Slot 1</span>
+                                <input type="time" class="slot-time input-field" aria-label="Slot 1 time">
+                                <input type="number" class="slot-amount input-field" readonly aria-readonly="true" tabindex="-1" placeholder="g">
+                            </div>
+                            <div class="schedule-slot" data-slot="2">
+                                <span class="slot-label">Slot 2</span>
+                                <input type="time" class="slot-time input-field" aria-label="Slot 2 time">
+                                <input type="number" class="slot-amount input-field" readonly aria-readonly="true" tabindex="-1" placeholder="g">
+                            </div>
+                            <div class="schedule-slot" data-slot="3">
+                                <span class="slot-label">Slot 3</span>
+                                <input type="time" class="slot-time input-field" aria-label="Slot 3 time">
+                                <input type="number" class="slot-amount input-field" readonly aria-readonly="true" tabindex="-1" placeholder="g">
+                            </div>
+                            <div class="schedule-slot" data-slot="4">
+                                <span class="slot-label">Slot 4</span>
+                                <input type="time" class="slot-time input-field" aria-label="Slot 4 time">
+                                <input type="number" class="slot-amount input-field" readonly aria-readonly="true" tabindex="-1" placeholder="g">
+                            </div>
                         </div>
-                        <div class="day-presets" role="group" aria-label="Day presets">
-                            <button type="button" class="chip" data-days="every-day">Every day</button>
-                            <button type="button" class="chip" data-days="weekdays">Weekdays</button>
-                            <button type="button" class="chip" data-days="weekend">Weekend</button>
-                            <button type="button" class="chip" data-days="clear">Clear</button>
-                        </div>
+                        <p class="field-hint muted">Leave a slot empty to skip it. Amount is auto-calculated from the pet's breed &amp; age.</p>
                     </div>
 
                     <div class="form-row">
@@ -1121,23 +1082,9 @@
                         <h2>Existing Schedules</h2>
                         <p class="muted">
                             The feeder polls this list every 30 s. Only active
-                            schedules with a valid time and day are used.
+                            schedules with a valid time are used.
                         </p>
                     </div>
-                </div>
-
-                <div class="schedule-filter-bar">
-                    <label for="feedingScheduleDayFilter">Filter by day</label>
-                    <select id="feedingScheduleDayFilter" class="input-field">
-                        <option value="all">All days</option>
-                        <option value="0">Sunday</option>
-                        <option value="1">Monday</option>
-                        <option value="2">Tuesday</option>
-                        <option value="3">Wednesday</option>
-                        <option value="4">Thursday</option>
-                        <option value="5">Friday</option>
-                        <option value="6">Saturday</option>
-                    </select>
                 </div>
 
                 <div id="feedingSchedulesHistory" class="feeding-schedules-list" aria-live="polite">
@@ -1199,15 +1146,18 @@
                         </select>
                     </div>
 
-                    <div class="form-group">
-                        <label for="devicePetSelect">Assign to Pet</label>
+                    <!-- Pet assignment: only for activity-monitoring collars.
+                         Automatic feeders are universal (not assigned a pet). -->
+                    <div class="form-group" id="devicePetAssignGroup">
+                        <label for="devicePetSelect">Assign to Pet <span class="muted">(activity collar only)</span></label>
                         <select
                             id="devicePetSelect"
                             name="petId">
                             <option value="">No pet assigned</option>
                         </select>
-                        <p class="muted">
-                            Only approved pets should be assigned.
+                        <p class="muted" id="devicePetAssignHint">
+                            Activity monitoring collars can be assigned to one pet.
+                            Automatic feeders are universal and are not assigned a pet.
                         </p>
                     </div>
 
@@ -1427,50 +1377,13 @@
             </section>
 
             <div class="admin-settings-panels" data-administrator-only hidden>
-            <section class="workspace-panel">
-                <div class="section-heading">
-                    <div>
-                        <h2>Clinic Profile</h2>
-                        <p class="muted">Shown across the veterinary workspace.</p>
-                    </div>
-                </div>
-
-                <form id="clinicSettingsForm">
-                    <div class="form-grid">
-                        <div class="form-group">
-                            <label for="clinicName">Clinic name</label>
-                            <input
-                                type="text"
-                                id="clinicName"
-                                maxlength="120">
-                        </div>
-
-                        <div class="form-group">
-                            <label for="clinicEmail">Clinic email</label>
-                            <input
-                                type="email"
-                                id="clinicEmail"
-                                maxlength="254">
-                        </div>
-
-                        <div class="form-group">
-                            <label for="clinicPhone">Clinic phone</label>
-                            <input
-                                type="tel"
-                                id="clinicPhone"
-                                maxlength="30">
-                        </div>
-
-                        <div class="form-group">
-                            <label for="clinicAddress">Clinic address</label>
-                            <input
-                                type="text"
-                                id="clinicAddress"
-                                maxlength="250">
-                        </div>
-                    </div>
-                </form>
-            </section>
+            <!-- Clinic Profile removed. Clinic name/contact no longer edited here. -->
+            <form id="clinicSettingsForm" hidden aria-hidden="true">
+                <input type="hidden" id="clinicName" value="">
+                <input type="hidden" id="clinicEmail" value="">
+                <input type="hidden" id="clinicPhone" value="">
+                <input type="hidden" id="clinicAddress" value="">
+            </form>
 
             <section class="workspace-panel">
                 <div class="section-heading">

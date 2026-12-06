@@ -11,13 +11,14 @@ const AuditLog = require('../models/AuditLog');
 const activityStream = require('../services/activity-stream');
 
 const Notification = require('../models/Notification');
+const { clinicDateString } = require('../utils/clinicDate');
 
 const { requireDeviceAuth } =
     require('../middleware/deviceAuthMiddleware');
 
 const Device = require('../models/Device');
 const ClinicSettings = require('../models/ClinicSettings');
-const { computeFeedTimeUtc } = require('../utils/scheduleTime');
+
 
 const router = express.Router();
 
@@ -27,11 +28,11 @@ router.use(requireDeviceAuth);
 // GET /api/iot/feeding-schedules
 // Device-authenticated feeding plan for the authenticated feeder.
 /**
- * Return the active feeding schedules assigned to this feeder (and its pet),
- * shaped for embedded devices. `feedTimeUtc` is the wall-clock time converted
- * to UTC (HH:mm) so the feeder can match its UTC RTC. When a veterinary user
- * has requested a scale tare, `tareRequested` is true exactly once: the flag
- * is cleared atomically so a single poll consumes it.
+ * Return today's active daily feeding plan for this feeder (and its pet).
+ * Only schedules whose `date` equals today (clinic timezone) are returned.
+ * The ESP32 payload is simplified to `[{ "id", "time", "amount" }]`, sorted
+ * by time. A pending scale tare is still surfaced once via the
+ * `X-Tare-Requested` response header (cleared atomically).
  */
 router.get('/feeding-schedules', async (req, res, next) => {
     try {
@@ -39,42 +40,22 @@ router.get('/feeding-schedules', async (req, res, next) => {
 
         const filter = {
             deviceId: device._id,
-            isActive: true
+            isActive: true,
+            date: clinicDateString()
         };
 
-        // Schedules are always tied to the pet assigned to the feeder; only
-        // return this feeder's plan, never schedules for other devices.
-        if (device.petId) {
-            filter.petId = device.petId;
-        }
+        // The feeder is universal (not assigned to a pet); return every
+        // schedule for this device — which pet is fed comes from the schedule.
 
         const schedules = await FeedingSchedule.find(filter)
-            .populate('petId', 'name petCode species')
             .sort({ timeOfDay: 1 })
             .lean();
 
-        const serialized = schedules.map((schedule) => {
-            const pet = schedule.petId;
-
-            return {
-                id: schedule._id.toString(),
-                pet: pet && pet._id ? {
-                    id: pet._id.toString(),
-                    name: pet.name,
-                    petCode: pet.petCode,
-                    species: pet.species
-                } : null,
-                timeOfDay: schedule.timeOfDay,
-                feedTimeUtc: computeFeedTimeUtc(
-                    schedule.timeOfDay,
-                    schedule.timezone
-                ),
-                daysOfWeek: schedule.daysOfWeek,
-                amountGrams: schedule.amountGrams,
-                timezone: schedule.timezone,
-                isActive: schedule.isActive
-            };
-        });
+        const serialized = schedules.map((schedule) => ({
+            id: schedule._id.toString(),
+            time: schedule.timeOfDay,
+            amount: schedule.amountGrams
+        }));
 
         // Consume a pending tare request exactly once.
         let tareRequested = false;
@@ -88,14 +69,10 @@ router.get('/feeding-schedules', async (req, res, next) => {
             tareRequested = cleared.modifiedCount > 0 || cleared.matchedCount > 0;
         }
 
-        return res.status(200).json({
-            success: true,
-            count: serialized.length,
-            schedules: serialized,
-            tareRequested,
-            deviceId: device._id.toString(),
-            petId: device.petId ? device.petId.toString() : null
-        });
+        res.setHeader('X-Tare-Requested', String(tareRequested));
+
+        // Simplified ESP32 payload: a bare array of today's slots.
+        return res.status(200).json(serialized);
     } catch (error) {
         return next(error);
     }
@@ -211,24 +188,36 @@ router.post(
                 });
             }
 
-            // The pet must come from the authenticated device assignment,
-            // not from a pet ID supplied by the device request.
-            if (!device.petId) {
-                return res.status(409).json({
+            // Feeders are universal (not assigned to a pet). The pet comes
+            // from the event itself or the feeding schedule, not the device.
+            let schedule = null;
+            if (req.body.scheduleId) {
+                schedule = await FeedingSchedule.findOne({
+                    _id: req.body.scheduleId,
+                    deviceId: device._id
+                });
+            }
+
+            const petId = req.body.petId ||
+                (schedule ? schedule.petId.toString() : null) ||
+                (device.petId ? device.petId.toString() : null);
+
+            if (!petId || !mongoose.isValidObjectId(petId)) {
+                return res.status(400).json({
                     success: false,
-                    message: 'Assign this feeder to a verified pet first.'
+                    message: 'A valid petId (or a schedule linking a pet) is required.'
                 });
             }
 
             const pet = await Pet.findOne({
-                _id: device.petId,
+                _id: petId,
                 registrationStatus: 'approved'
             }).select('_id name petCode ownerUserId');
 
             if (!pet) {
                 return res.status(409).json({
                     success: false,
-                    message: 'The assigned pet is not currently verified.'
+                    message: 'The pet is not currently verified.'
                 });
             }
 
@@ -251,8 +240,6 @@ router.post(
                 });
             }
 
-            let schedule;
-
             if (source === 'scheduled' && !req.body.scheduleId) {
                 return res.status(400).json({
                     success: false,
@@ -262,13 +249,8 @@ router.post(
             }
 
             if (req.body.scheduleId) {
-                schedule = await FeedingSchedule.findOne({
-                    _id: req.body.scheduleId,
-                    petId: pet._id,
-                    deviceId: device._id
-                });
-
-                if (!schedule) {
+                // Reuse the schedule already resolved above; verify pet+feeder match.
+                if (!schedule || schedule.petId.toString() !== pet._id.toString()) {
                     return res.status(400).json({
                         success: false,
                         message:

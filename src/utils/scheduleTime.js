@@ -111,13 +111,14 @@ function zonedTimeToUtc(year, month, day, hour, minute, timeZone) {
 
 /**
  * Compute the next upcoming feeding time for a schedule as an ISO-8601 UTC
- * string, or null when nothing is scheduled in the coming week.
+ * string, or null when nothing is scheduled.
  *
- * The schedule's `timeOfDay` (HH:mm) and `daysOfWeek` (0 = Sunday .. 6 =
- * Saturday) are interpreted in the schedule's `timezone` (default
- * Asia/Manila). Only instants strictly after `now` are returned.
+ * The schedule is a single-day daily plan slot: `timeOfDay` (HH:mm) on its
+ * `date` (YYYY-MM-DD), interpreted in the schedule's `timezone` (default
+ * Asia/Manila). Only instants strictly after `now` are returned; a slot whose
+ * time has passed (or whose date is in the past) returns null.
  *
- * @param {{timeOfDay:string, daysOfWeek:number[], timezone?:string, isActive?:boolean}} schedule
+ * @param {{timeOfDay:string, date?:string, timezone?:string, isActive?:boolean}} schedule
  * @param {Date} [now]
  * @returns {string|null}
  */
@@ -127,34 +128,20 @@ function computeNextFeedAt(schedule, now = new Date()) {
     const match = /^([01]\d|2[0-3]):[0-5]\d$/.exec(String(schedule.timeOfDay || ''));
     if (!match) return null;
 
+    const dateMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(schedule.date || ''));
+    if (!dateMatch) return null;
+
+    const year = Number(dateMatch[1]);
+    const month = Number(dateMatch[2]);
+    const day = Number(dateMatch[3]);
     const hour = Number(schedule.timeOfDay.slice(0, 2));
     const minute = Number(schedule.timeOfDay.slice(3, 5));
-    const daysOfWeek = Array.isArray(schedule.daysOfWeek) ? schedule.daysOfWeek : [];
-    if (daysOfWeek.length === 0) return null;
-
     const timeZone = schedule.timezone || 'Asia/Manila';
-    const nowMs = now.getTime();
-    const today = getZonedParts(now, timeZone);
 
-    for (let offset = 0; offset <= 8; offset++) {
-        // Date-only arithmetic on a synthetic UTC day is DST-safe.
-        const day = new Date(Date.UTC(today.year, today.month - 1, today.day + offset));
-        const weekday = day.getUTCDay();
+    const candidate = zonedTimeToUtc(year, month, day, hour, minute, timeZone);
 
-        if (!daysOfWeek.includes(weekday)) continue;
-
-        const candidate = zonedTimeToUtc(
-            day.getUTCFullYear(),
-            day.getUTCMonth() + 1,
-            day.getUTCDate(),
-            hour,
-            minute,
-            timeZone
-        );
-
-        if (candidate.getTime() > nowMs) {
-            return candidate.toISOString();
-        }
+    if (candidate.getTime() > now.getTime()) {
+        return candidate.toISOString();
     }
 
     return null;

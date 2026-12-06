@@ -47,6 +47,7 @@ const deviceRegistrationForm = document.getElementById('deviceRegistrationForm')
 const deviceCodeInput = document.getElementById('deviceCodeInput');
 const deviceTypeInput = document.getElementById('deviceTypeInput');
 const devicePetSelect = document.getElementById('devicePetSelect');
+const devicePetAssignGroup = document.getElementById('devicePetAssignGroup');
 const deviceFirmwareVersionInput = document.getElementById('deviceFirmwareVersionInput');
 const deviceDescriptionInput = document.getElementById('deviceDescriptionInput');
 const registerDeviceButton = document.getElementById('registerDeviceButton');
@@ -293,14 +294,14 @@ function formatDate(value) {
     
 }
 
-/** Formats an integer pet age, singular/plural aware; 'Not provided' when unknown. */
+/** Formats an integer pet age as "X years old"; 'Not provided' when unknown. */
 function formatPetAge(age, fallback = 'Not provided') {
     if (age === null || age === undefined || Number.isNaN(Number(age))) {
         return fallback;
     }
 
     const years = Number(age);
-    return `${years} ${years === 1 ? 'year' : 'years'}`;
+    return `${years} ${years === 1 ? 'year' : 'years'} old`;
 }
 
 /** Formats a timestamp in Asia/Manila time, returning "Not recorded" for empty values and "Not available" for invalid dates. */
@@ -1681,7 +1682,7 @@ async function loadDevices() {
                 saveAssignmentButton
             );
 
-            card.appendChild(assignmentPanel);
+            if (device.deviceType !== 'feeder') card.appendChild(assignmentPanel); // feeders are universal
 
             // Device status controls
             const statusPanel = document.createElement('div');
@@ -1982,7 +1983,7 @@ async function loadDevices() {
                 saveAssignmentButton
             );
 
-            card.appendChild(assignmentPanel);
+            if (device.deviceType !== 'feeder') card.appendChild(assignmentPanel); // feeders are universal
 
             // Device status controls
             const statusPanel = document.createElement('div');
@@ -2257,7 +2258,8 @@ async function handleDeviceRegistration(event) {
         description: deviceDescriptionInput.value.trim()
     };
 
-    if (devicePetSelect.value) {
+    // Only activity-monitoring collars can be assigned to a pet; feeders are universal.
+    if (deviceTypeInput.value !== 'feeder' && devicePetSelect.value) {
         payload.petId = devicePetSelect.value;
     }
 
@@ -2375,7 +2377,7 @@ async function loadFeedingEvents() {
             'Status',
             'Source',
             'Scheduled time',
-            'Scheduled days',
+            'Scheduled date',
             'Requested',
             'Dispensed',
             'Started',
@@ -2410,12 +2412,7 @@ async function loadFeedingEvents() {
                 ? `${schedule.timeOfDay} (${schedule.timezone || 'timezone not specified'})`
                 : 'No linked schedule';
 
-            const scheduleDays = Array.isArray(schedule?.daysOfWeek)
-                ? schedule.daysOfWeek
-                    .filter((day) => Number.isInteger(day) && day >= 0 && day <= 6)
-                    .map((day) => dayNames[day])
-                    .join(', ')
-                : '';
+            const scheduleDate = schedule?.date || '';
 
             const cells = [
                 petName,
@@ -2424,7 +2421,7 @@ async function loadFeedingEvents() {
                 null, // status rendered as a badge below
                 event.source || 'Not provided',
                 scheduleTime,
-                scheduleDays || '—',
+                scheduleDate || '—',
                 Number.isFinite(event.requestedGrams) ? `${event.requestedGrams} g` : 'Not provided',
                 Number.isFinite(event.dispensedGrams) ? `${event.dispensedGrams} g` : 'Not reported',
                 formatDateTime(event.startedAt),
@@ -3239,6 +3236,21 @@ if (deviceRegistrationForm) {
         'submit',
         handleDeviceRegistration
     );
+}
+
+// Pet assignment only applies to activity-monitoring collars; feeders are universal.
+function syncDevicePetAssignVisibility() {
+    if (!devicePetAssignGroup || !deviceTypeInput) return;
+
+    const isFeeder = deviceTypeInput.value === 'feeder';
+    devicePetAssignGroup.hidden = isFeeder;
+
+    if (isFeeder && devicePetSelect) devicePetSelect.value = '';
+}
+
+if (deviceTypeInput) {
+    deviceTypeInput.addEventListener('change', syncDevicePetAssignVisibility);
+    syncDevicePetAssignVisibility();
 }
 
 // Copy the generated device token securely
@@ -4319,14 +4331,11 @@ function syncScheduleFeederSelection() {
 
     if (petHint) {
         if (!dev) {
-            petHint.textContent = 'Pick a feeder assigned to this pet.';
-            petHint.classList.remove('is-warning');
-        } else if (feederPetId) {
-            petHint.textContent = 'Assigned pet: ' + (dev.pet.name || feederPetId);
+            petHint.textContent = 'Pick an active automatic feeder (feeders are universal, not pet-assigned).';
             petHint.classList.remove('is-warning');
         } else {
-            petHint.textContent = 'This feeder has no assigned pet. Assign a verified pet in Device Management first.';
-            petHint.classList.add('is-warning');
+            petHint.textContent = 'Universal feeder ready. The pet to feed is set by the schedule.';
+            petHint.classList.remove('is-warning');
         }
     }
 
@@ -4346,7 +4355,6 @@ function formatTime12h(hm) {
 }
 
 let feedingSchedulesCache = [];
-let feedingScheduleDayFilter = 'all';
 
 function scheduleTimeMinutes(s) {
     const m = String((s && s.timeOfDay) || '').match(/^(\d{1,2}):(\d{2})/);
@@ -4376,13 +4384,6 @@ function highlightNewSchedule(scheduleId) {
     setTimeout(() => card.classList.remove('is-new-highlight'), 1000);
 }
 
-function scheduleMatchesDayFilter(s) {
-    if (feedingScheduleDayFilter === 'all') return true;
-    const day = Number(feedingScheduleDayFilter);
-    const days = Array.isArray(s && s.daysOfWeek) ? s.daysOfWeek : [];
-    return days.map(Number).includes(day);
-}
-
 function renderFeedingSchedules() {
     const container = document.getElementById('feedingSchedulesHistory');
     if (!container) return;
@@ -4396,9 +4397,7 @@ function renderFeedingSchedules() {
         return;
     }
 
-    const schedules = feedingSchedulesCache
-        .filter(scheduleMatchesDayFilter)
-        .sort(compareSchedulesByTime);
+    const schedules = feedingSchedulesCache.slice().sort(compareSchedulesByTime);
 
     const list = document.createElement('div');
     list.className = 'feeding-schedules-list';
@@ -4451,7 +4450,6 @@ function buildScheduleCard(s) {
     const pet = s.pet && s.pet.name ? s.pet.name : 'Unknown pet';
     const petCode = s.pet && s.pet.petCode ? s.pet.petCode : '';
     const feeder = s.feeder && s.feeder.deviceCode ? s.feeder.deviceCode : 'Unknown feeder';
-    const days = Array.isArray(s.daysOfWeek) ? s.daysOfWeek.slice().sort((a, b) => a - b) : [];
 
     // --- header row: time + amount + status ---
     const header = document.createElement('div');
@@ -4489,16 +4487,13 @@ function buildScheduleCard(s) {
     meta.className = 'schedule-meta';
     meta.textContent = `Pet: ${pet}${petCode ? ' (' + petCode + ')' : ''} · Feeder: ${feeder}`;
 
-    // --- day chips ---
+    // --- scheduled date ---
     const daysEl = document.createElement('div');
-    daysEl.className = 'schedule-days';
-    SCHEDULE_DAY_NAMES.forEach((name, idx) => {
-        const span = document.createElement('span');
-        span.textContent = name;
-        span.title = name;
-        span.className = days.includes(idx) ? 'is-on' : 'is-off';
-        daysEl.appendChild(span);
-    });
+    daysEl.className = 'schedule-days schedule-date';
+    const dateSpan = document.createElement('span');
+    dateSpan.className = 'is-on';
+    dateSpan.textContent = s.date ? `📅 ${s.date}` : '📅 Date not set';
+    daysEl.appendChild(dateSpan);
 
     // --- UTC note for the feeder ---
     const utc = document.createElement('div');
@@ -4514,7 +4509,7 @@ function buildScheduleCard(s) {
         ['Local time', (s.timeOfDay || '—') + (s.timezone ? ' (' + s.timezone + ')' : '')],
         ['Feeder time (UTC)', s.feedTimeUtc || '—'],
         ['Amount', (s.amountGrams != null ? s.amountGrams : '—') + ' g'],
-        ['Days', days.length ? days.map((d) => SCHEDULE_DAY_NAMES[d]).join(', ') : '—'],
+        ['Date', s.date || '—'],
         ['Status', s.isActive ? 'Active' : 'Paused'],
         ['Created by', s.createdBy && s.createdBy.fullName ? s.createdBy.fullName : '—'],
         ['Created', s.createdAt ? new Date(s.createdAt).toLocaleString() : '—'],
@@ -4619,28 +4614,32 @@ function computeFeedingGrams(pet) {
     return Math.min(5000, Math.max(20, Math.round(grams / 5) * 5));
 }
 
-/** Fill read-only breed/age/grams fields for the chosen schedule pet. */
+/** Fill read-only breed/age fields + per-slot grams for the chosen schedule pet. */
 function syncSchedulePetFields() {
     const petSelect = document.getElementById('schedulePetSelect');
     const petIdInput = document.getElementById('schedulePetId');
     const breedEl = document.getElementById('scheduleBreed');
     const ageEl = document.getElementById('scheduleAge');
-    const amountEl = document.getElementById('scheduleAmountGrams');
 
     const petId = petSelect ? petSelect.value : '';
     const pet = (Array.isArray(approvedPets) ? approvedPets : []).find((p) => p.id === petId);
 
     if (petIdInput) petIdInput.value = petId;
 
+    const grams = pet ? String(computeFeedingGrams({ breed: pet.breed, species: pet.species, age: pet.age })) : '';
+
     if (!pet) {
         if (breedEl) breedEl.value = '';
         if (ageEl) ageEl.value = '';
-        if (amountEl) amountEl.value = '';
     } else {
         if (breedEl) breedEl.value = pet.breed || 'Unknown';
         if (ageEl) ageEl.value = (pet.age === null || pet.age === undefined) ? 'Unknown' : pet.age;
-        if (amountEl) amountEl.value = String(computeFeedingGrams({ breed: pet.breed, species: pet.species, age: pet.age }));
     }
+
+    // Auto-fill every slot's read-only amount.
+    document.querySelectorAll('#scheduleSlots .slot-amount').forEach((amountEl) => {
+        amountEl.value = grams;
+    });
 
     syncScheduleFeederSelection();
 }
@@ -4671,59 +4670,79 @@ function populateSchedulePetSelect() {
     }
 }
 
-// Create a new feeding schedule on the backend.
+// Create a daily feeding plan. Up to 4 time slots; ONLY filled slots are sent.
 async function createFeedingSchedule() {
+    const msgEl = document.getElementById('scheduleCreateMessage');
     const petSelect = document.getElementById('schedulePetSelect');
     const petId = (petSelect && petSelect.value) || document.getElementById('schedulePetId').value;
     const deviceId = document.getElementById('scheduleDeviceId').value;
-    const timeOfDay = document.getElementById('scheduleTimeOfDay').value.trim();
-    const amountGrams = parseFloat(document.getElementById('scheduleAmountGrams').value);
-    const days = Array.from(document.querySelectorAll('#scheduleDaysOfWeek input:checked')).map((cb) => Number(cb.value));
     const timezone = document.getElementById('scheduleTimezone').value;
+    const dateEl = document.getElementById('scheduleDate');
+    const date = (dateEl && dateEl.value) || clinicTodayString();
 
-    if (!petId || !deviceId || !timeOfDay || !amountGrams || days.length === 0) {
-        showMessage(document.getElementById('scheduleCreateMessage'), 'Please complete all fields.', 'error');
+    // Per-slot read-only amount (auto from breed+age); backend recomputes anyway.
+    const slotAmount = NaN;
+
+    // Gather the 4 dynamic slots; keep only filled ones (a time is provided).
+    const slots = Array.from(document.querySelectorAll('#scheduleSlots .schedule-slot')).map((slotEl) => {
+        const timeInput = slotEl.querySelector('.slot-time');
+        const amountInput = slotEl.querySelector('.slot-amount');
+        const time = timeInput ? timeInput.value.trim() : '';
+        const amount = amountInput ? parseFloat(amountInput.value) : NaN;
+        return {
+            timeOfDay: time,
+            amountGrams: Number.isFinite(amount) ? amount : slotAmount
+        };
+    }).filter((slot) => slot.timeOfDay);
+
+    if (!petId || !deviceId) {
+        showMessage(msgEl, 'Please choose a pet and an active feeder.', 'error');
         return;
     }
-
-    if (!/^[0-9]{2}:[0-9]{2}$/.test(timeOfDay)) {
-        showMessage(document.getElementById('scheduleCreateMessage'), 'Time must be HH:mm (24-hour).', 'error');
+    if (slots.length === 0) {
+        showMessage(msgEl, 'Add at least one filled time slot.', 'error');
         return;
     }
+    for (const slot of slots) {
+        if (!/^[0-9]{2}:[0-9]{2}$/.test(slot.timeOfDay)) {
+            showMessage(msgEl, 'Time must be HH:mm (24-hour).', 'error');
+            return;
+        }
+    }
 
-    const payload = {
-        petId,
-        deviceId,
-        timeOfDay,
-        daysOfWeek: days,
-        amountGrams,
-        timezone
-    };
+    const chosenPet = (Array.isArray(approvedPets) ? approvedPets : []).find((p) => p.id === petId);
+    const petName = (chosenPet && chosenPet.name) || 'this pet';
 
     try {
-        const data = await apiRequest('/api/clinic/feeding-schedules', {
-            method: 'POST',
-            body: JSON.stringify(payload)
-        });
-        // Prefer the pet name returned by the server, then the selected
-        // feeder's assigned pet name, then a safe fallback.
-        const selectedFeeder = scheduleFeeders.find((d) => (d.id || d._id) === deviceId);
-        const petName = (data.schedule && data.schedule.pet && data.schedule.pet.name)
-            || (selectedFeeder && selectedFeeder.pet && selectedFeeder.pet.name)
-            || (data.schedule && data.schedule.petName)
-            || 'unknown pet';
-        // Refresh the list first, then show the confirmation so it isn't wiped.
-        feedingScheduleDayFilter = 'all';
-        const dayFilterEl = document.getElementById('feedingScheduleDayFilter');
-        if (dayFilterEl) dayFilterEl.value = 'all';
+        // Only send the filled slots; one schedule per slot.
+        for (const slot of slots) {
+            await apiRequest('/api/clinic/feeding-schedules', {
+                method: 'POST',
+                body: JSON.stringify({
+                    petId,
+                    deviceId,
+                    timeOfDay: slot.timeOfDay,
+                    amountGrams: slot.amountGrams,
+                    date,
+                    timezone
+                })
+            });
+        }
+
         await loadFeedingSchedules();
-        highlightNewSchedule(data.schedule && data.schedule.id);
-        showMessage(document.getElementById('scheduleCreateMessage'), `Schedule created for ${petName} at ${timeOfDay} (${data.schedule?.feedTimeUtc || data.schedule?.timeOfDay}).`, 'success');
+        showMessage(msgEl, `Daily plan saved for ${petName} on ${date}: ${slots.length} slot(s).`, 'success');
         // Also refresh the device/feeder options to pick up any updates.
         populateScheduleOptions();
     } catch (err) {
-        showMessage(document.getElementById('scheduleCreateMessage'), 'Failed to create schedule: ' + (err.message || 'Unknown error'), 'error');
+        showMessage(msgEl, 'Failed to create schedule: ' + (err.message || 'Unknown error'), 'error');
     }
+}
+
+/** Today (YYYY-MM-DD) in the clinic timezone, for the daily plan date. */
+function clinicTodayString() {
+    return new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit'
+    }).format(new Date());
 }
 
 // Ask the selected feeder to reset its load cell to 0.0 g.
@@ -4775,28 +4794,14 @@ async function requestScheduleTare() {
     // Approved pets load asynchronously after the clinic session is verified.
     window.setTimeout(populateSchedulePetSelect, 1500);
 
+    // Daily plan applies to today.
+    const scheduleDateEl = document.getElementById('scheduleDate');
+    if (scheduleDateEl) scheduleDateEl.value = clinicTodayString();
+
     const tareBtn = document.getElementById('scheduleTareBtn');
     if (tareBtn) tareBtn.addEventListener('click', requestScheduleTare);
 
-    const dayFilter = document.getElementById('feedingScheduleDayFilter');
-    if (dayFilter) dayFilter.addEventListener('change', () => {
-        feedingScheduleDayFilter = dayFilter.value;
-        renderFeedingSchedules();
-    });
-
-    // Day presets.
-    document.querySelectorAll('.day-presets [data-days]').forEach((chip) => {
-        chip.addEventListener('click', () => {
-            const mode = chip.getAttribute('data-days');
-            const boxes = document.querySelectorAll('#scheduleDaysOfWeek input[type="checkbox"]');
-            let selected = [];
-            if (mode === 'every-day') selected = [0, 1, 2, 3, 4, 5, 6];
-            else if (mode === 'weekdays') selected = [1, 2, 3, 4, 5];
-            else if (mode === 'weekend') selected = [0, 6];
-            else selected = [];
-            boxes.forEach((cb) => { cb.checked = selected.includes(Number(cb.value)); });
-        });
-    });
+    // (Days-of-week selection removed: schedules are a single-day daily plan.)
 })();
 
 switchView('overview');

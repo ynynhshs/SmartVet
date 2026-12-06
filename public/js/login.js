@@ -321,12 +321,20 @@ function redirectByRole(user) {
         admin: '/admin/dashboard.html'
     };
 
-    // Translate the server's role name to the route key the browser knows.
-    // Server roles: 'veterinarian' (admin), 'veterinary_staff' (staff), 'owner'.
-    // Browser route keys: 'owner', 'veterinary' (clinic), 'admin'.
-    const roleKey = user?.role === 'veterinarian' ? 'admin'
-                  : user?.role === 'veterinary_staff' ? 'veterinary'
-                  : user?.role;
+    // Unified login: the system identifies which portal the account belongs to.
+    // Veterinarian + veterinary staff -> veterinary portal; owner -> owner portal.
+    // (A separate `admin` role, when present, still routes to the admin area.)
+    const VETERINARY_ROLES = ['veterinarian', 'veterinary_staff', 'veterinary'];
+    let roleKey;
+    if (user?.role === 'admin') {
+        roleKey = 'admin';
+    } else if (user?.role === 'owner') {
+        roleKey = 'owner';
+    } else if (VETERINARY_ROLES.includes(user?.role)) {
+        roleKey = 'veterinary';
+    } else {
+        roleKey = user?.role;
+    }
     const destination = destinations[roleKey];
 
     if (!destination) {
@@ -361,7 +369,7 @@ loginForm.addEventListener('submit', async (event) => {
     const password = document.getElementById('password').value;
 
     try {
-        const data = await requestJson('/api/auth/login', {
+        const data = await requestJson('/api/auth/unified-login', {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',

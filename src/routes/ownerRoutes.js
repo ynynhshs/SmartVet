@@ -651,6 +651,9 @@ function ownerPetPayload(pet) {
         color: doc.color || '',
         hasPhoto: Boolean(doc.photoFilename && doc.photoContentType),
         registrationStatus: doc.registrationStatus,
+        // Veterinary review note — shown to the owner, esp. rejection reasons.
+        verificationNotes: doc.verificationNotes || '',
+        verifiedAt: doc.verifiedAt || null,
         ...(doc.registrationStatus === 'approved' && doc.petCode ? { petCode: doc.petCode } : {}),
         createdAt: doc.createdAt
     };
@@ -664,7 +667,7 @@ function ownerPetPayload(pet) {
 router.get('/pets', async (req, res, next) => {
     try {
         const pets = await Pet.find({ ownerUserId: req.user.id })
-            .select('petCode name species breed sex dateOfBirth color photoFilename photoContentType registrationStatus createdAt')
+            .select('petCode name species breed sex dateOfBirth color photoFilename photoContentType registrationStatus verificationNotes verifiedAt createdAt')
             .sort({ createdAt: -1 })
             .lean();
 
@@ -682,6 +685,8 @@ router.get('/pets', async (req, res, next) => {
                 color: pet.color,
                 hasPhoto: Boolean(pet.photoFilename && pet.photoContentType),
                 registrationStatus: pet.registrationStatus,
+                verificationNotes: pet.verificationNotes || '',
+                verifiedAt: pet.verifiedAt || null,
                 ...(pet.registrationStatus === 'approved' && pet.petCode ? { petCode: pet.petCode } : {}),
                 createdAt: pet.createdAt
             }))
@@ -851,6 +856,63 @@ router.patch('/pets/:petId', handlePetPhotoUpload, [
         return res.status(200).json({
             success: true,
             message: 'Pet information updated successfully.',
+            pet: ownerPetPayload(pet)
+        });
+    } catch (error) {
+        if (error && error.name === 'ValidationError') {
+            return res.status(400).json({ success: false, message: error.message });
+        }
+        return next(error);
+    }
+});
+
+// POST /api/owner/pets/:petId/resubmit
+/**
+ * Resubmit a rejected (needs_verification) or pending owned pet for veterinary
+ * review. Resets registration status to `pending`, clears the vet's rejection
+ * reason, and returns the updated pet. Owner must own the pet.
+ */
+router.post('/pets/:petId/resubmit', async (req, res, next) => {
+    try {
+        if (!mongoose.isValidObjectId(req.params.petId)) {
+            return res.status(400).json({ success: false, message: 'Invalid pet ID.' });
+        }
+
+        const pet = await Pet.findOne({
+            _id: req.params.petId,
+            ownerUserId: req.user.id
+        });
+
+        if (!pet) {
+            return res.status(404).json({ success: false, message: 'Pet not found in your account.' });
+        }
+
+        if (pet.registrationStatus === 'approved') {
+            return res.status(400).json({ success: false, message: 'This pet is already approved.' });
+        }
+
+        // Optional inline edits while resubmitting.
+        if (req.body) {
+            if (req.body.name !== undefined && String(req.body.name).trim()) pet.name = String(req.body.name).trim();
+            if (req.body.species !== undefined) pet.species = String(req.body.species).trim().toLowerCase();
+            if (req.body.breed !== undefined) pet.breed = String(req.body.breed).trim();
+            if (req.body.sex !== undefined) pet.sex = String(req.body.sex).trim().toLowerCase();
+            if (req.body.color !== undefined) pet.color = String(req.body.color).trim();
+            if (req.body.dateOfBirth !== undefined) {
+                pet.dateOfBirth = req.body.dateOfBirth ? parseCalendarDateInput(req.body.dateOfBirth) : undefined;
+            }
+        }
+
+        pet.registrationStatus = 'pending';
+        pet.verificationNotes = '';
+        pet.verifiedAt = undefined;
+        pet.verifiedBy = undefined;
+
+        await pet.save();
+
+        return res.status(200).json({
+            success: true,
+            message: 'Registration resubmitted for veterinary review.',
             pet: ownerPetPayload(pet)
         });
     } catch (error) {
@@ -1102,7 +1164,7 @@ router.get('/feeding-schedules', async (req, res, next) => {
                 petId,
                 petName: petNames.get(petId) || null,
                 timeOfDay: schedule.timeOfDay,
-                daysOfWeek: schedule.daysOfWeek,
+                date: schedule.date,
                 amountGrams: schedule.amountGrams,
                 timezone: schedule.timezone,
                 isActive: schedule.isActive,
@@ -1176,7 +1238,7 @@ router.get('/clinic-updates', async (req, res, next) => {
 
         // Veterinary verification notes recorded on the pet itself.
         const verificationNotes = notePets
-            .filter((pet) => pet.registrationStatus === 'approved' && String(pet.verificationNotes || '').trim())
+            .filter((pet) => pet.verificationNotes && String(pet.verificationNotes).trim())
             .map((pet) => ({
                 id: `verification-${pet._id.toString()}`,
                 pet: { id: pet._id.toString(), name: pet.name, species: pet.species },

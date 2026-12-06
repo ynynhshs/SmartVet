@@ -1604,9 +1604,18 @@ body[data-theme="dark"] #devicesSection .device-status-revoked {
 }
 
 /* Add spacing above the Quick Actions section */
-.clinic-view[data-page="overview"] > .workspace-panel:last-child {
-    margin-top: 24px;
+.clinic-view[data-page="overview"] > .workspace-panel:last-child,
+.clinic-view[data-page="overview"] > .workspace-panel.quick-actions-panel {
+    margin-top: 32px;
 }
+
+.recent-patient-heading {
+    margin-top: 28px;
+    padding-top: 22px;
+    border-top: 1px solid rgba(23, 58, 96, 0.12);
+}
+.recent-patient-heading h2 { margin-top: 0; }
+.clinic-view[data-page="overview"] > .workspace-panel.quick-actions-panel { margin-bottom: 28px; }
 
 /* ==========================================
    SCAN PET QR PROFILE SIDE-BY-SIDE FIX
@@ -4517,7 +4526,7 @@ a:focus-visible {
 /* Feeding History table. */
 .feeding-table-wrap {
     width: 100%;
-    overflow-x: auto;
+    overflow-x: visible;
     border-radius: 16px;
     border: 1px solid rgba(23, 58, 96, 0.12);
     background: var(--clay-surface-card, #fff);
@@ -4526,8 +4535,9 @@ a:focus-visible {
 table.feeding-events-table {
     width: 100%;
     border-collapse: collapse;
-    font-size: 0.92rem;
-    min-width: 980px;
+    table-layout: fixed;
+    font-size: 0.85rem;
+    min-width: 0;
 }
 
 .feeding-events-table-container {
@@ -4626,3 +4636,55 @@ body[data-theme="dark"] #clinicUpdatePanel {
 
 #feedingSchedulesSection .input-field[readonly], #feedingSchedulesSection input[readonly] { background: rgba(23,58,96,0.05); color: var(--clay-muted); cursor: default; border-style: dashed; }
 #feedingSchedulesSection .field-hint { margin-top: 6px; font-size: 0.85rem; }
+
+.schedule-slots { display: grid; gap: 10px; }
+.schedule-slot { display: grid; grid-template-columns: auto 1fr 120px; align-items: center; gap: 10px; }
+.schedule-slot .slot-label { font-weight: 700; font-size: 0.9rem; color: var(--clay-muted); white-space: nowrap; }
+.schedule-slot .slot-time { min-width: 0; }
+.schedule-slot .slot-amount { text-align: right; background: rgba(23,58,96,0.05); }
+@media (max-width: 600px) { .schedule-slot { grid-template-columns: 1fr 1fr; } .schedule-slot .slot-label { grid-column: 1 / -1; } }
+
+.feeding-events-table td { overflow-wrap: anywhere; word-break: break-word; }
+.feeding-events-table th { overflow-wrap: anywhere; word-break: break-word; white-space: normal; }
+
+/* ==========================================
+   DARK MODE READABILITY (final polish)
+   ========================================== */
+body[data-theme="dark"] .workspace-panel,
+body[data-theme="dark"] .stat-card,
+body[data-theme="dark"] .clinic-stat-card,
+body[data-theme="dark"] .pet-card,
+body[data-theme="dark"] .quick-action,
+body[data-theme="dark"] #clinicUpdatePanel,
+body[data-theme="dark"] .clinic-update-item,
+body[data-theme="dark"] .feeding-table-wrap,
+body[data-theme="dark"] .schedule-card {
+    background: var(--clay-surface-card);
+    color: var(--clay-text);
+    border-color: #2b3d53;
+}
+body[data-theme="dark"] .muted,
+body[data-theme="dark"] .stat-label,
+body[data-theme="dark"] .stat-subtext,
+body[data-theme="dark"] .field-hint,
+body[data-theme="dark"] .form-help,
+body[data-theme="dark"] .page-eyebrow,
+body[data-theme="dark"] .schedule-meta,
+body[data-theme="dark"] .clinic-update-item-meta {
+    color: var(--clay-muted);
+}
+body[data-theme="dark"] .clinic-view h1, body[data-theme="dark"] .clinic-view h2, body[data-theme="dark"] .clinic-view h3,
+body[data-theme="dark"] .clinic-view h4, body[data-theme="dark"] .clinic-view strong, body[data-theme="dark"] .clinic-view label,
+body[data-theme="dark"] .clinic-stat-card .stat-value, body[data-theme="dark"] .clinic-stat-card strong,
+body[data-theme="dark"] .feeding-timeline-time, body[data-theme="dark"] .schedule-time {
+    color: var(--clay-heading);
+}
+body[data-theme="dark"] .inline-select,
+body[data-theme="dark"] .input-field {
+    background-color: #142337; color: var(--clay-text); border-color: #40536a;
+}
+body[data-theme="dark"] .feeding-events-table tbody td { color: var(--clay-text); border-color: rgba(255,255,255,0.08); }
+body[data-theme="dark"] .feeding-events-table tbody tr:nth-child(even) { background: rgba(255,255,255,0.03); }
+body[data-theme="dark"] .feeding-events-table thead th { background: var(--clay-surface-subtle); color: var(--clay-heading); border-color: rgba(255,255,255,0.14); }
+body[data-theme="dark"] .message { color: var(--clay-text); }
+body[data-theme="dark"] #clinicUpdatePanel { background: var(--clay-surface); }

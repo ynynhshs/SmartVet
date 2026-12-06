@@ -67,7 +67,11 @@ async function writeDeviceAudit(req, action, device, summary) {
 function serializeDevice(device) {
     let pet = null;
 
-    if (device.petId) {
+    // Automatic feeders are universal and never assigned to a pet; only
+    // activity-monitoring collars report a linked pet.
+    const isUniversalFeeder = device.deviceType === 'feeder';
+
+    if (!isUniversalFeeder && device.petId) {
         const petValue = device.petId;
         const petObjectId = petValue._id || petValue;
 
@@ -176,10 +180,15 @@ router.post(
                 description
             } = req.body;
 
-            // A device can only be associated with a verified pet.
-            if (petId) {
+            // Only a collar (activity-monitoring device) can be assigned to a
+            // single pet; automatic feeders are UNIVERSAL and are never tied to
+            // a pet. A device can only be associated with a verified pet.
+            const isUniversalFeeder = deviceType === 'feeder';
+            const effectivePetId = isUniversalFeeder ? undefined : (petId || undefined);
+
+            if (effectivePetId) {
                 const pet = await Pet.findOne({
-                    _id: petId,
+                    _id: effectivePetId,
                     registrationStatus: 'approved'
                 }).select('_id');
 
@@ -203,7 +212,7 @@ router.post(
             const device = await Device.create({
                 deviceCode,
                 deviceType,
-                petId: petId || undefined,
+                petId: effectivePetId,
                 credentialHash,
                 firmwareVersion: firmwareVersion || '',
                 description: description || '',
@@ -309,6 +318,30 @@ router.patch(
             }
 
             const { petId } = req.body;
+
+            // Automatic feeders are universal — they are never assigned a pet.
+            if (device.deviceType === 'feeder') {
+                device.petId = undefined;
+                await device.save();
+
+                await writeDeviceAudit(
+                    req,
+                    'DEVICE_ASSIGNMENT_UPDATED',
+                    device,
+                    `Feeding device ${device.deviceCode} is universal; no pet assignment.`
+                );
+
+                const updatedFeeder = await Device.findById(device._id)
+                    .populate('petId', 'name petCode species')
+                    .lean();
+                await attachActors([updatedFeeder], 'createdBy');
+
+                return res.status(200).json({
+                    success: true,
+                    message: 'Feeding devices are universal and are not assigned to a pet.',
+                    device: serializeDevice(updatedFeeder)
+                });
+            }
 
             if (petId !== null) {
                 const pet = await Pet.findOne({

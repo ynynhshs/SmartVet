@@ -84,7 +84,7 @@ router.get(
             .populate('deviceId', 'deviceCode deviceType status')
             .populate(
                 'scheduleId',
-                'timeOfDay daysOfWeek amountGrams timezone isActive'
+                'timeOfDay date amountGrams timezone isActive'
             )
             .sort({ startedAt: -1 })
             .limit(200)
@@ -114,7 +114,7 @@ router.get(
                 ? {
                     id: event.scheduleId._id.toString(),
                     timeOfDay: event.scheduleId.timeOfDay,
-                    daysOfWeek: event.scheduleId.daysOfWeek,
+                    date: event.scheduleId.date,
                     amountGrams: event.scheduleId.amountGrams,
                     timezone: event.scheduleId.timezone,
                     isActive: event.scheduleId.isActive
@@ -170,7 +170,8 @@ router.post(
             if (body.deviceId !== req.device._id.toString()) {
                 return res.status(403).json({ success: false, message: 'deviceId does not match the authenticated device.' });
             }
-            // The event's pet must be the pet assigned to this feeder.
+            // Feeders are universal (not assigned to a pet). If a pet IS still
+            // linked to this device, the event must reference that pet.
             if (req.device.petId && body.petId !== req.device.petId.toString()) {
                 return res.status(403).json({ success: false, message: 'petId does not match the pet assigned to this device.' });
             }

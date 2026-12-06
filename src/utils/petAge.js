@@ -107,7 +107,7 @@ function formatAge(age, fallback = 'Unknown') {
 
     const years = Number(age);
 
-    return `${years} ${years === 1 ? 'year' : 'years'}`;
+    return `${years} ${years === 1 ? 'year' : 'years'} old`;
 }
 
 module.exports = {

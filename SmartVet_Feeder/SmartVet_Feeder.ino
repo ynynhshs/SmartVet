@@ -15,6 +15,7 @@ void setup();
 void loop();
 void saveLastMinute(int minute);
 void feedPet(float targetGrams, const String& sourceType, const String& scheduleId);
+float dispenseGrams(float targetGrams, float startWeight);
 void sendToServer(float requestedGrams, float dispensedGrams,
                   const String& sourceType, const String& scheduleId,
                   const String& startedAt, const String& completedAt);
@@ -48,10 +49,23 @@ const int SERVO_PIN  = 13;
 const int STOP_ANGLE = 90;
 const int SPIN_RIGHT = 180; // Open
 const int SPIN_LEFT  = 65;  // Close (Medium-gentle)
-const unsigned long OPEN_MS  = 600;  
-const unsigned long CLOSE_MS = 1100; // Main close
-const unsigned long TAP_MS   = 180;  // Gentle tap
+const unsigned long CLOSE_MS = 1100; // Time to fully close the gate
 Servo feederServo;
+
+// ---- Closed-loop dispensing accuracy ----
+// The servo is opened ONLY until the scale shows the requested grams, then it
+// is closed; any shortfall is made up with short re-open pulses. This keeps
+// open/close matched to the actual dispensed grams rather than a fixed time.
+const float GRAM_TOLERANCE   = 2.0f;    // stop within ±2 g of target
+const int   MEASURE_SAMPLES  = 4;       // HX711 readings averaged per check
+const int   SETTLE_SAMPLES   = 10;      // readings averaged when stable
+const unsigned long MEASURE_DELAY_MS  = 25;   // wait between weight checks
+const unsigned long MAX_OPEN_PULSE_MS = 1500; // max time open per pulse
+const unsigned long SETTLE_MS         = 350;  // let food settle after closing
+const unsigned long MAX_DISPENSE_MS   = 15000;// overall safety cap
+const int   MAX_PULSES       = 12;      // max open/close retries
+const unsigned long START_SETTLE_MS   = 300;  // settle before reading start weight
+const unsigned long END_SETTLE_MS     = 500;  // settle before final reading
 
 // ============== RTC ==============
 RTC_DS3231 rtc;
@@ -445,13 +459,17 @@ void fetchSchedules() {
     http.addHeader("X-Device-Token", deviceToken);
     http.setTimeout(SCHEDULE_HTTP_TIMEOUT_MS);
     http.setConnectTimeout(SCHEDULE_HTTP_TIMEOUT_MS);
+    // Collect the tare header from the simplified schedule payload.
+    const char* tareHeader[] = { "X-Tare-Requested" };
+    http.collectHeaders(tareHeader, 1);
 
     int httpResponseCode = http.GET();
 
     if (httpResponseCode >= 200 && httpResponseCode < 300) {
         String payload = http.getString();
 
-        if (jsonGetBool(payload, "tareRequested", false)) {
+        if (jsonGetBool(payload, "tareRequested", false) ||
+            http.header("X-Tare-Requested") == "true") {
             Serial.println("Tare requested by the veterinary system.");
             tareScale("veterinary system");
         }
@@ -474,10 +492,15 @@ void fetchSchedules() {
 
 int parseSchedules(const String& payload) {
     scheduleCount = 0;
-    int arrKey = jsonFindTopLevelKey(payload, "schedules");
-    if (arrKey < 0 || arrKey >= (int)payload.length() || payload[arrKey] != '[') return 0;
-
     int len = (int)payload.length();
+    // Schedules may arrive as {"schedules":[...]} or a bare array [...].
+    int arrKey = jsonFindTopLevelKey(payload, "schedules");
+    if (arrKey < 0 || arrKey >= len || payload[arrKey] != '[') {
+        int k = jsonSkipWs(payload, 0);
+        arrKey = (k < len && payload[k] == '[') ? k : -1;
+    }
+    if (arrKey < 0) return 0;
+
     int i = arrKey + 1;
 
     while (i < len && scheduleCount < MAX_SCHEDULES) {
@@ -491,21 +514,27 @@ int parseSchedules(const String& payload) {
 
         FeedingSchedule& s = schedules[scheduleCount];
         s.id          = jsonGetString(obj, "id");
-        s.timeOfDay   = jsonGetString(obj, "timeOfDay");
+        // Simplified payload uses "time"/"amount"; accept legacy keys too.
+        s.timeOfDay   = jsonGetString(obj, "time");
+        if (s.timeOfDay.length() == 0) s.timeOfDay = jsonGetString(obj, "timeOfDay");
         s.feedTimeUtc = jsonGetString(obj, "feedTimeUtc");
         if (s.feedTimeUtc.length() == 0) s.feedTimeUtc = s.timeOfDay;
-        s.amountGrams = (float)jsonGetNumber(obj, "amountGrams", 0.0);
+        s.amountGrams = (float)jsonGetNumber(obj, "amount", jsonGetNumber(obj, "amountGrams", 0.0));
         s.timezone    = jsonGetString(obj, "timezone");
         s.isActive    = jsonGetBool(obj, "isActive", true);
         s.petName     = jsonGetString(jsonGetObject(obj, "pet"), "name");
         s.petId       = jsonGetString(jsonGetObject(obj, "pet"), "id");
 
-        s.daysMask = 0;
+        // No daysOfWeek: the server returns only today's daily plan; match every day.
+        s.daysMask = 0x7F;
         int days[8];
         int nDays = jsonGetIntArray(obj, "daysOfWeek", days, 8);
-        for (int d = 0; d < nDays; d++) {
-            int day = days[d];
-            if (day >= 0 && day <= 6) s.daysMask |= (1 << day);
+        if (nDays > 0) {
+            s.daysMask = 0;
+            for (int d = 0; d < nDays; d++) {
+                int day = days[d];
+                if (day >= 0 && day <= 6) s.daysMask |= (1 << day);
+            }
         }
 
         scheduleCount++;
@@ -530,33 +559,22 @@ void feedPet(float targetGrams, const String& sourceType, const String& schedule
 
     // WAKE UP THE SERVO
     feederServo.attach(SERVO_PIN, 500, 2400);
-    delay(50); 
+    delay(50);
 
-    float startWeight = readWeightGrams(1);
+    // Settle, then capture a clean starting weight.
+    delay(START_SETTLE_MS);
+    float startWeight = readWeightGrams(SETTLE_SAMPLES);
 
-    // 1. Open
-    feederServo.write(SPIN_RIGHT);
-    delay(OPEN_MS); 
-    feederServo.write(STOP_ANGLE); 
-    delay(1000); 
+    // Closed-loop dispense: open/close exactly to `currentTargetGrams`.
+    dispenseGrams(currentTargetGrams, startWeight);
 
-    // 2. Main Close
-    feederServo.write(SPIN_LEFT);
-    delay(CLOSE_MS);
-    feederServo.write(STOP_ANGLE); 
-    
-    // 3. The Tap-Tap
-    delay(200); 
-    feederServo.write(SPIN_LEFT);
-    delay(TAP_MS);
-    feederServo.write(STOP_ANGLE); 
+    // ----- DETACH IMMEDIATELY once closed -----
+    feederServo.detach();
 
-    // ----- CRITICAL FIX: DETACH IMMEDIATELY -----
-    feederServo.detach(); 
+    // Settle so in-flight food lands, then measure final dispensed grams.
+    delay(END_SETTLE_MS);
 
-    delay(500); 
-
-    float endWeight = readWeightGrams(20);
+    float endWeight = readWeightGrams(SETTLE_SAMPLES);
     float dispensed = endWeight - startWeight;
     if (dispensed < 0.0f) dispensed = 0.0f;
 
@@ -573,6 +591,57 @@ void feedPet(float targetGrams, const String& sourceType, const String& schedule
 
     sending = false;
     currentScheduleId = "";
+}
+
+// Dispense `targetGrams` accurately using closed-loop servo control.
+// Opens the gate, watches the scale live, closes as soon as the target is
+// reached, lets food settle, then makes up any shortfall with short
+// re-open pulses. Returns total grams actually dispensed (clamped ≥0).
+float dispenseGrams(float targetGrams, float startWeight) {
+    if (targetGrams < 1.0f) targetGrams = 1.0f;
+
+    unsigned long dispenseStart = millis();
+    int pulses = 0;
+
+    while (pulses < MAX_PULSES) {
+        // Already at target?
+        float dispensed = readWeightGrams(MEASURE_SAMPLES) - startWeight;
+        if (dispensed >= targetGrams - GRAM_TOLERANCE) break;
+        if (millis() - dispenseStart > MAX_DISPENSE_MS) break;
+
+        // --- OPEN pulse (closed-loop: stop at target) ---
+        feederServo.write(SPIN_RIGHT);
+        unsigned long openStart = millis();
+        while (millis() - openStart < MAX_OPEN_PULSE_MS) {
+            float d = readWeightGrams(MEASURE_SAMPLES) - startWeight;
+            if (d >= targetGrams - GRAM_TOLERANCE) break;
+            if (millis() - dispenseStart > MAX_DISPENSE_MS) break;
+            delay(MEASURE_DELAY_MS);
+        }
+
+        // --- CLOSE pulse (accurate, reliable close) ---
+        feederServo.write(SPIN_LEFT);
+        delay(CLOSE_MS);
+        feederServo.write(STOP_ANGLE);
+
+        // Let any in-flight food settle, then re-measure for shortfall.
+        delay(SETTLE_MS);
+
+        // Overshoot protection: if we're clearly above target, stop.
+        float nowD = readWeightGrams(MEASURE_SAMPLES) - startWeight;
+        if (nowD >= targetGrams + GRAM_TOLERANCE) break;
+
+        pulses++;
+    }
+
+    // Ensure the gate is fully closed before returning.
+    feederServo.write(SPIN_LEFT);
+    delay(CLOSE_MS);
+    feederServo.write(STOP_ANGLE);
+
+    float finalDispensed = readWeightGrams(MEASURE_SAMPLES) - startWeight;
+    if (finalDispensed < 0.0f) finalDispensed = 0.0f;
+    return finalDispensed;
 }
 
 // ============== REPORT EVENT TO SMARTVET ==============

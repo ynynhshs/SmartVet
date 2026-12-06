@@ -345,6 +345,103 @@ router.post(
     }
 );
 
+// POST /api/auth/unified-login
+/**
+ * Single sign-in for every account type. Looks up the email in the owner
+ * `User` collection first, then `VeterinaryUser`, verifies the password, and
+ * returns a Bearer token plus `portal` ('owner' | 'veterinary') and `role`
+ * ('owner' | 'veterinarian' | 'veterinary_staff' | 'veterinary') so the
+ * frontend can route to the right dashboard. Generic 401 on any failure.
+ */
+router.post(
+    '/unified-login',
+    loginLimiter,
+    [
+        body('email').isString().trim().isEmail(),
+        body('password').isString().notEmpty().custom((p) => Buffer.byteLength(p, 'utf8') <= 72)
+    ],
+    async (req, res, next) => {
+        const errors = validationResult(req);
+        if (!errors.isEmpty()) {
+            return res.status(400).json({ success: false, message: 'Please provide a valid email and password.' });
+        }
+
+        const email = req.body.email.trim().toLowerCase();
+        const password = req.body.password;
+
+        try {
+            // 1) Pet owner account.
+            const owner = await User.findOne({ email }).select('+passwordHash +pinHash');
+            if (owner) {
+                const ok = owner.status === 'active' && await comparePassword(password, owner.passwordHash);
+                if (!ok) {
+                    return res.status(401).json({ success: false, message: 'Invalid email or password.' });
+                }
+
+                const accessToken = createAccessToken(owner);
+                owner.lastLoginAt = new Date();
+                await owner.save();
+
+                return res.status(200).json({
+                    success: true,
+                    message: 'Login successful.',
+                    tokenType: 'Bearer',
+                    accessToken,
+                    expiresIn: process.env.JWT_EXPIRES_IN || '1h',
+                    portal: 'owner',
+                    role: owner.role,
+                    redirect: '/owner/dashboard.html',
+                    user: {
+                        id: owner._id.toString(),
+                        fullName: owner.fullName,
+                        email: owner.email,
+                        role: owner.role,
+                        hasPin: Boolean(owner.pinHash)
+                    }
+                });
+            }
+
+            // 2) Veterinary staff / veterinarian account.
+            const staff = await VeterinaryUser.findByEmailWithPassword(email);
+            if (staff) {
+                const ok = staff.status === 'active' && await comparePassword(password, staff.passwordHash);
+                if (!ok) {
+                    return res.status(401).json({ success: false, message: 'Invalid email or password.' });
+                }
+
+                const accessToken = createAccessToken(staff);
+                staff.lastLoginAt = new Date();
+                await staff.save();
+
+                return res.status(200).json({
+                    success: true,
+                    message: 'Login successful.',
+                    tokenType: 'Bearer',
+                    accessToken,
+                    expiresIn: process.env.JWT_EXPIRES_IN || '1h',
+                    portal: 'veterinary',
+                    role: staff.role,
+                    redirect: '/clinic/dashboard.html',
+                    user: {
+                        id: staff._id.toString(),
+                        fullName: staff.fullName,
+                        email: staff.email,
+                        role: staff.role,
+                        status: staff.status,
+                        mustChangePassword: Boolean(staff.mustChangePassword),
+                        hasPin: false
+                    }
+                });
+            }
+
+            // Unknown email.
+            return res.status(401).json({ success: false, message: 'Invalid email or password.' });
+        } catch (error) {
+            return next(error);
+        }
+    }
+);
+
 // POST /api/auth/pin/login
 // Lets a pet owner unlock the app with the PIN they saved in Settings instead
 // of typing their email and password.

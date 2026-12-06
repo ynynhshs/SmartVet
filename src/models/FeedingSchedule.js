@@ -1,5 +1,6 @@
 
 const mongoose = require('mongoose');
+const { clinicDateString } = require('../utils/clinicDate');
 
 const feedingScheduleSchema = new mongoose.Schema(
     {
@@ -32,29 +33,19 @@ const feedingScheduleSchema = new mongoose.Schema(
             }
         },
 
-        // Days when feeding should occur:
-        // 0 = Sunday, 1 = Monday, ..., 6 = Saturday.
-        daysOfWeek: {
-            type: [{
-                type: Number,
-                enum: [0, 1, 2, 3, 4, 5, 6]
-            }],
-            required: [true, 'At least one feeding day is required.'],
-            validate: [
-                {
-                    validator: function (days) {
-                        return Array.isArray(days) && days.length > 0;
-                    },
-                    message: 'Select at least one feeding day.'
+        // Calendar day this plan applies to (YYYY-MM-DD, clinic timezone).
+        // A daily feeding plan only applies to its own date.
+        date: {
+            type: String,
+            required: [true, 'A feeding date is required.'],
+            trim: true,
+            default: () => clinicDateString(),
+            validate: {
+                validator: function (value) {
+                    return /^\d{4}-\d{2}-\d{2}$/.test(value);
                 },
-                {
-                    validator: function (days) {
-                        return Array.isArray(days) &&
-                            new Set(days).size === days.length;
-                    },
-                    message: 'Feeding days cannot contain duplicates.'
-                }
-            ]
+                message: 'Feeding date must use YYYY-MM-DD format.'
+            }
         },
 
         // Requested amount of food to dispense.
@@ -120,6 +111,13 @@ feedingScheduleSchema.index({
 // Find active schedules assigned to a particular feeder.
 feedingScheduleSchema.index({
     deviceId: 1,
+    isActive: 1
+});
+
+// Find active schedules for a feeder on a given day.
+feedingScheduleSchema.index({
+    deviceId: 1,
+    date: 1,
     isActive: 1
 });
 
