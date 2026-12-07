@@ -214,8 +214,8 @@ function buildUserRow(account) {
         resetDialogMessage.textContent = `New password for ${account.fullName}.`;
         resetDialog.hidden = false;
     });
-    row.querySelector('[data-action="remove"]').addEventListener('click', () => {
-        if (confirm(`Remove staff account ${account.fullName}?`)) {
+    row.querySelector('[data-action="remove"]').addEventListener('click', async () => {
+        if (await SmartVetModal.confirm(`Remove staff account ${account.fullName}?`)) {
             removeUser(account.id);
         }
     });

@@ -824,7 +824,7 @@ async function loadApprovalPetPhoto(petId, imageElement) {
 async function approvePendingRegistration(pet, button, card) {
     const petName = pet.name || 'this pet';
 
-    const confirmed = window.confirm(
+    const confirmed = await SmartVetModal.confirm(
         `Approve ${petName}'s registration? This will generate an official Pet ID and QR code.`
     );
 
@@ -854,7 +854,7 @@ async function approvePendingRegistration(pet, button, card) {
     } catch (error) {
         cardButtons.forEach((b) => { b.disabled = false; });
         button.textContent = 'Approve';
-        window.alert(error.message || 'Unable to approve this registration.');
+        await SmartVetModal.alert(error.message || 'Unable to approve this registration.');
     }
 }
 
@@ -1157,7 +1157,7 @@ async function loadPendingPets() {
 
 /** Confirms, then approves a registration via PATCH, shows the returned Pet ID/QR result, and reloads the pending and approved lists. */
 async function approvePet(petId, actionsContainer) {
-    const confirmed = window.confirm(
+    const confirmed = await SmartVetModal.confirm(
         'Approve this pet registration? This will generate an official Pet ID and QR code.'
     );
 
@@ -1202,7 +1202,7 @@ async function approvePet(petId, actionsContainer) {
 
 /** Prompts for a reason and PATCHes the registration into the needs-verification state, then reloads the pending list. */
 async function requestVerification(petId, actionsContainer) {
-    const reason = window.prompt(
+    const reason = await SmartVetModal.prompt(
         'Explain why this registration needs verification:'
     );
 
@@ -1737,7 +1737,7 @@ async function loadDevices() {
                 }
 
                 if (newStatus === 'revoked') {
-                    const confirmed = window.confirm(
+                    const confirmed = await SmartVetModal.confirm(
                         `Permanently revoke device ${device.deviceCode}? ` +
                         'This action cannot be undone. A replacement must be registered.'
                     );
@@ -2038,7 +2038,7 @@ async function loadDevices() {
                 }
 
                 if (newStatus === 'revoked') {
-                    const confirmed = window.confirm(
+                    const confirmed = await SmartVetModal.confirm(
                         `Permanently revoke device ${device.deviceCode}? ` +
                         'This action cannot be undone. A replacement must be registered.'
                     );
@@ -2237,7 +2237,7 @@ async function handleDeviceRegistration(event) {
 
     // Protect a previously generated token from accidental replacement.
     if (!deviceTokenPanel.hidden) {
-        const saved = window.confirm(
+        const saved = await SmartVetModal.confirm(
             'A previously generated device token is still displayed. ' +
             'Make sure you have saved it securely before registering another device. Continue?'
         );
@@ -3781,7 +3781,7 @@ async function submitVeterinaryPassword(event) {
 async function deleteVeterinaryUser(user) {
     if (!user || user.id === currentAdministratorId) return;
 
-    const confirmed = window.confirm(
+    const confirmed = await SmartVetModal.confirm(
         `Delete the unused account for ${user.fullName} (${user.email})?`
     );
 
@@ -4058,7 +4058,7 @@ async function loadDeviceRegistry() {
 async function removeRegistryDevice(device) {
     if (!device) return;
 
-    const confirmed = window.confirm(
+    const confirmed = await SmartVetModal.confirm(
         `Remove device ${device.deviceCode} from the global registry? ` +
         'Its stored credential hash is deleted with it.'
     );
@@ -4562,7 +4562,7 @@ function buildScheduleCard(s) {
 /** Delete a schedule after confirmation and refresh the list. */
 async function removeFeedingSchedule(scheduleId, card, label) {
     if (!scheduleId) return;
-    const ok = window.confirm(`Remove the feeding schedule for ${label || 'this schedule'}? The feeder will stop using it.`);
+    const ok = await SmartVetModal.confirm(`Remove the feeding schedule for ${label || 'this schedule'}? The feeder will stop using it.`);
     if (!ok) return;
 
     try {
@@ -4570,7 +4570,7 @@ async function removeFeedingSchedule(scheduleId, card, label) {
         feedingSchedulesCache = feedingSchedulesCache.filter((s) => s && s.id !== scheduleId);
         renderFeedingSchedules();
     } catch (err) {
-        window.alert('Failed to remove schedule: ' + (err.message || 'Unknown error'));
+        await SmartVetModal.alert('Failed to remove schedule: ' + (err.message || 'Unknown error'));
     }
 }
 

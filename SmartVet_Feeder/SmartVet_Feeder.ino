@@ -35,7 +35,7 @@ const char* deviceToken = "f68a5ee660837205c82a1b70db4c1570d80b810151859efdaa1bb
 // ============== SERVER ==============
 const char* serverUrl    = "https://smartvet-3yqh.onrender.com/api/clinic/feeding-events";
 const char* scheduleUrl  = "https://smartvet-3yqh.onrender.com/api/iot/feeding-schedules";
-const char* petId        = "6af8af1b94390fc62b21c969";
+const char* petId        = "6af878bbbc2024362d80978e";
 const char* deviceId     = "6b0dae515f43a4c2b72c450b";
 
 // ============== LOAD CELL ==============
@@ -47,25 +47,29 @@ HX711 scale;
 // ============== SERVO ==============
 const int SERVO_PIN  = 13;
 const int STOP_ANGLE = 90;
-const int SPIN_RIGHT = 180; // Open
-const int SPIN_LEFT  = 65;  // Close (Medium-gentle)
-const unsigned long CLOSE_MS = 1100; // Time to fully close the gate
-Servo feederServo;
+const int SPIN_RIGHT = 180; // Open (Full power to swing wide)
+const int SPIN_LEFT  = 75;  // Close (Faster than 65, but won't rip the holder)
+const int BRAKE_ANGLE = 85; // Gentle brake to stop the lurch
 
+const unsigned long OPEN_MS  = 600;  // Unused in loop, but kept for safety
+const unsigned long CLOSE_MS = 850; // Reduced from 950 (faster main close)
+const unsigned long BRAKE_MS = 50;  // Reduced from 100 (shorter brake)
+
+Servo feederServo;
 // ---- Closed-loop dispensing accuracy ----
 // The servo is opened ONLY until the scale shows the requested grams, then it
-// is closed; any shortfall is made up with short re-open pulses. This keeps
-// open/close matched to the actual dispensed grams rather than a fixed time.
+// is closed; open/close are matched to the actual dispensed grams rather than
+// a fixed time.
 const float GRAM_TOLERANCE   = 2.0f;    // stop within ±2 g of target
 const int   MEASURE_SAMPLES  = 4;       // HX711 readings averaged per check
 const int   SETTLE_SAMPLES   = 10;      // readings averaged when stable
-const unsigned long MEASURE_DELAY_MS  = 25;   // wait between weight checks
-const unsigned long MAX_OPEN_PULSE_MS = 1500; // max time open per pulse
-const unsigned long SETTLE_MS         = 350;  // let food settle after closing
-const unsigned long MAX_DISPENSE_MS   = 15000;// overall safety cap
-const int   MAX_PULSES       = 12;      // max open/close retries
-const unsigned long START_SETTLE_MS   = 300;  // settle before reading start weight
-const unsigned long END_SETTLE_MS     = 500;  // settle before final reading
+const unsigned long MEASURE_DELAY_MS  = 150;   // <--- ADDED 150 HERE
+const unsigned long MAX_OPEN_PULSE_MS = 1500;  // max time open per pulse
+const unsigned long SETTLE_MS         = 350;   // let food settle after closing
+const unsigned long MAX_DISPENSE_MS   = 15000; // overall safety cap
+const int   MAX_PULSES       = 12;
+const unsigned long START_SETTLE_MS   = 300;   // settle before reading start weight
+const unsigned long END_SETTLE_MS     = 500;   // settle before final reading
 
 // ============== RTC ==============
 RTC_DS3231 rtc;
@@ -295,11 +299,8 @@ void setup() {
     Serial.begin(115200);
     delay(1000);
 
-    esp_task_wdt_config_t wdtCfg = {};
-    wdtCfg.timeout_ms = 60000;
-    wdtCfg.idle_core_mask = 0;
-    wdtCfg.trigger_panic = false;
-    esp_task_wdt_reconfigure(&wdtCfg);
+    // --- DISABLE WATCHDOG TIMERS COMPLETELY ---
+    esp_task_wdt_deinit();
     disableCore0WDT();
     disableCore1WDT();
 
@@ -313,9 +314,10 @@ void setup() {
     scale.set_scale(calibration_factor);
     scale.tare();
 
-    // Leave servo completely untouched on boot. No attach.
+    // --- ATTACH SERVO ONCE HERE ---
     feederServo.setPeriodHertz(50);
-
+    feederServo.attach(SERVO_PIN, 500, 2400);
+    feederServo.write(STOP_ANGLE);
     if (!rtc.begin()) {
         Serial.println("Couldn't find RTC! Check wiring.");
         while (1);
@@ -523,7 +525,8 @@ int parseSchedules(const String& payload) {
         s.timezone    = jsonGetString(obj, "timezone");
         s.isActive    = jsonGetBool(obj, "isActive", true);
         s.petName     = jsonGetString(jsonGetObject(obj, "pet"), "name");
-        s.petId       = jsonGetString(jsonGetObject(obj, "pet"), "id");
+        s.petId       = jsonGetString(obj, "petId");
+        if (s.petId.length() == 0) s.petId = jsonGetString(jsonGetObject(obj, "pet"), "id");
 
         // No daysOfWeek: the server returns only today's daily plan; match every day.
         s.daysMask = 0x7F;
@@ -557,21 +560,17 @@ void feedPet(float targetGrams, const String& sourceType, const String& schedule
 
     String startedAt = nowUtcString(rtc);
 
-    // WAKE UP THE SERVO
-    feederServo.attach(SERVO_PIN, 500, 2400);
-    delay(50);
-
-    // Settle, then capture a clean starting weight.
+    // Ensure servo is stopped and settled before reading start weight
+    feederServo.write(STOP_ANGLE);
     delay(START_SETTLE_MS);
+
     float startWeight = readWeightGrams(SETTLE_SAMPLES);
 
-    // Closed-loop dispense: open/close exactly to `currentTargetGrams`.
+    // Closed-loop dispense
     dispenseGrams(currentTargetGrams, startWeight);
 
-    // ----- DETACH IMMEDIATELY once closed -----
-    feederServo.detach();
-
-    // Settle so in-flight food lands, then measure final dispensed grams.
+    // Ensure it's fully stopped
+    feederServo.write(STOP_ANGLE);
     delay(END_SETTLE_MS);
 
     float endWeight = readWeightGrams(SETTLE_SAMPLES);
@@ -593,10 +592,6 @@ void feedPet(float targetGrams, const String& sourceType, const String& schedule
     currentScheduleId = "";
 }
 
-// Dispense `targetGrams` accurately using closed-loop servo control.
-// Opens the gate, watches the scale live, closes as soon as the target is
-// reached, lets food settle, then makes up any shortfall with short
-// re-open pulses. Returns total grams actually dispensed (clamped ≥0).
 float dispenseGrams(float targetGrams, float startWeight) {
     if (targetGrams < 1.0f) targetGrams = 1.0f;
 
@@ -604,40 +599,34 @@ float dispenseGrams(float targetGrams, float startWeight) {
     int pulses = 0;
 
     while (pulses < MAX_PULSES) {
-        // Already at target?
         float dispensed = readWeightGrams(MEASURE_SAMPLES) - startWeight;
         if (dispensed >= targetGrams - GRAM_TOLERANCE) break;
         if (millis() - dispenseStart > MAX_DISPENSE_MS) break;
 
-        // --- OPEN pulse (closed-loop: stop at target) ---
+        Serial.println("Opening...");
         feederServo.write(SPIN_RIGHT);
         unsigned long openStart = millis();
-        while (millis() - openStart < MAX_OPEN_PULSE_MS) {
-            float d = readWeightGrams(MEASURE_SAMPLES) - startWeight;
+        while (millis() - openStart < 500) {
+            float d = readWeightGrams(1) - startWeight;
             if (d >= targetGrams - GRAM_TOLERANCE) break;
             if (millis() - dispenseStart > MAX_DISPENSE_MS) break;
-            delay(MEASURE_DELAY_MS);
         }
-
-        // --- CLOSE pulse (accurate, reliable close) ---
-        feederServo.write(SPIN_LEFT);
-        delay(CLOSE_MS);
         feederServo.write(STOP_ANGLE);
 
-        // Let any in-flight food settle, then re-measure for shortfall.
+        delay(800);
+
+        Serial.println("Closing...");
+        feederServo.write(45);
+        delay(880);
+        feederServo.write(STOP_ANGLE);
+
         delay(SETTLE_MS);
-
-        // Overshoot protection: if we're clearly above target, stop.
-        float nowD = readWeightGrams(MEASURE_SAMPLES) - startWeight;
-        if (nowD >= targetGrams + GRAM_TOLERANCE) break;
-
         pulses++;
-    }
 
-    // Ensure the gate is fully closed before returning.
-    feederServo.write(SPIN_LEFT);
-    delay(CLOSE_MS);
-    feederServo.write(STOP_ANGLE);
+        float nowD = readWeightGrams(MEASURE_SAMPLES) - startWeight;
+        if (nowD >= targetGrams - GRAM_TOLERANCE) break;
+        if (millis() - dispenseStart > MAX_DISPENSE_MS) break;
+    }
 
     float finalDispensed = readWeightGrams(MEASURE_SAMPLES) - startWeight;
     if (finalDispensed < 0.0f) finalDispensed = 0.0f;
@@ -672,17 +661,21 @@ void sendToServer(float requestedGrams, float dispensedGrams,
     String eventId = "EVT-" + String(millis()) + "-" + String(esp_random(), HEX);
 
     String effectivePetId = assignedPetId;
+    bool petIdKnown = false;
     if (scheduleId.length() > 0) {
         for (int i = 0; i < scheduleCount; i++) {
             if (schedules[i].id == scheduleId && schedules[i].petId.length() > 0) {
                 effectivePetId = schedules[i].petId;
+                petIdKnown = true;
                 break;
             }
         }
     }
 
     String jsonPayload = "{\"eventId\":\"" + eventId + "\",";
-    jsonPayload += "\"petId\":\"" + effectivePetId + "\",";
+    if (scheduleId.length() == 0 || petIdKnown) {
+        jsonPayload += "\"petId\":\"" + effectivePetId + "\",";
+    }
     jsonPayload += "\"deviceId\":\"" + String(deviceId) + "\",";
     if (scheduleId.length() > 0) {
         jsonPayload += "\"scheduleId\":\"" + scheduleId + "\",";

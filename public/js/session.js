@@ -167,4 +167,198 @@
             remove(PIN_ACCOUNT_KEY);
         }
     };
+
+    let modalSequence = 0;
+    let modalStylesAdded = false;
+    let modalQueue = Promise.resolve();
+
+    function ensureModalStyles() {
+        if (modalStylesAdded || !document.head) return;
+        modalStylesAdded = true;
+
+        const style = document.createElement('style');
+        style.id = 'smartvet-modal-styles';
+        style.textContent = `
+            .smartvet-generated-modal {
+                width: min(460px, calc(100vw - 32px));
+                max-width: 460px;
+                border: 1px solid #d9e1ea;
+                border-radius: 14px;
+                padding: 22px;
+                color: #17324d;
+                background: #ffffff;
+                box-shadow: 0 24px 70px rgba(15, 35, 55, 0.28);
+            }
+            .smartvet-generated-modal::backdrop {
+                background: rgba(15, 35, 55, 0.48);
+            }
+            .smartvet-generated-modal h2 {
+                margin: 0 0 12px;
+                font-size: 1.2rem;
+                line-height: 1.3;
+            }
+            .smartvet-generated-modal p {
+                margin: 0;
+                line-height: 1.5;
+                white-space: pre-wrap;
+                overflow-wrap: anywhere;
+            }
+            .smartvet-generated-modal input {
+                display: block;
+                width: 100%;
+                box-sizing: border-box;
+                margin-top: 14px;
+                padding: 10px 12px;
+                border: 1px solid #b9c7d4;
+                border-radius: 8px;
+                font: inherit;
+                color: inherit;
+                background: #ffffff;
+            }
+            .smartvet-generated-modal-actions {
+                display: flex;
+                justify-content: flex-end;
+                gap: 10px;
+                margin-top: 20px;
+            }
+            .smartvet-generated-modal-actions button {
+                min-height: 40px;
+                padding: 8px 16px;
+                border: 1px solid #b9c7d4;
+                border-radius: 8px;
+                font: inherit;
+                cursor: pointer;
+                color: #17324d;
+                background: #ffffff;
+            }
+            .smartvet-generated-modal-actions button[data-modal-confirm] {
+                border-color: #236a54;
+                color: #ffffff;
+                background: #236a54;
+            }
+        `;
+        document.head.appendChild(style);
+    }
+
+    function enqueueModal(options = {}) {
+        const result = modalQueue.then(() => openModal(options));
+        modalQueue = result.then(() => undefined, () => undefined);
+        return result;
+    }
+
+    function openModal(options = {}) {
+        const type = options.type === 'confirm' || options.type === 'prompt'
+            ? options.type
+            : 'alert';
+        const message = options.message === null || options.message === undefined
+            ? ''
+            : String(options.message);
+        const cancelValue = type === 'prompt' ? null : type === 'confirm' ? false : undefined;
+
+        return new Promise((resolve) => {
+            ensureModalStyles();
+
+            const idBase = `smartvet-modal-${++modalSequence}`;
+            const previouslyFocused = document.activeElement;
+            const dialog = document.createElement('dialog');
+            const title = document.createElement('h2');
+            const messageElement = document.createElement('p');
+            const actions = document.createElement('div');
+            const confirmButton = document.createElement('button');
+            let cancelButton = null;
+            let input = null;
+            let finished = false;
+
+            dialog.className = 'smartvet-generated-modal';
+            dialog.setAttribute('aria-labelledby', `${idBase}-title`);
+            dialog.setAttribute('aria-describedby', `${idBase}-message`);
+
+            title.id = `${idBase}-title`;
+            title.textContent = options.title || 'SmartVet';
+            messageElement.id = `${idBase}-message`;
+            messageElement.textContent = message;
+            actions.className = 'smartvet-generated-modal-actions';
+
+            confirmButton.type = 'button';
+            confirmButton.dataset.modalConfirm = '';
+            confirmButton.textContent = options.confirmLabel ||
+                (type === 'alert' ? 'OK' : type === 'prompt' ? 'OK' : 'Confirm');
+
+            function finish(value) {
+                if (finished) return;
+                finished = true;
+                if (dialog.open && typeof dialog.close === 'function') dialog.close();
+                dialog.remove();
+                if (
+                    previouslyFocused &&
+                    document.contains(previouslyFocused) &&
+                    typeof previouslyFocused.focus === 'function'
+                ) {
+                    previouslyFocused.focus();
+                }
+                resolve(value);
+            }
+
+            confirmButton.addEventListener('click', () => {
+                finish(type === 'prompt' ? input.value : type === 'confirm' ? true : undefined);
+            });
+
+            if (type !== 'alert') {
+                cancelButton = document.createElement('button');
+                cancelButton.type = 'button';
+                cancelButton.textContent = options.cancelLabel || 'Cancel';
+                cancelButton.addEventListener('click', () => finish(cancelValue));
+                actions.appendChild(cancelButton);
+            }
+            actions.appendChild(confirmButton);
+
+            dialog.appendChild(title);
+            dialog.appendChild(messageElement);
+
+            if (type === 'prompt') {
+                input = document.createElement('input');
+                input.type = 'text';
+                input.value = options.defaultValue === null || options.defaultValue === undefined
+                    ? ''
+                    : String(options.defaultValue);
+                input.autocomplete = 'off';
+                input.addEventListener('keydown', (event) => {
+                    if (event.key === 'Enter') {
+                        event.preventDefault();
+                        confirmButton.click();
+                    }
+                });
+                dialog.appendChild(input);
+            }
+
+            dialog.appendChild(actions);
+            dialog.addEventListener('cancel', (event) => {
+                event.preventDefault();
+                finish(cancelValue);
+            });
+            dialog.addEventListener('click', (event) => {
+                if (event.target === dialog) finish(cancelValue);
+            });
+
+            document.body.appendChild(dialog);
+            if (typeof dialog.showModal === 'function') dialog.showModal();
+            else dialog.setAttribute('open', '');
+
+            if (input) input.focus();
+            else confirmButton.focus();
+        });
+    }
+
+    global.SmartVetModal = {
+        alert(message, options = {}) {
+            return enqueueModal({ ...options, type: 'alert', message });
+        },
+        confirm(message, options = {}) {
+            return enqueueModal({ ...options, type: 'confirm', message });
+        },
+        prompt(message, options = {}) {
+            if (typeof options === 'string') options = { defaultValue: options };
+            return enqueueModal({ ...options, type: 'prompt', message });
+        }
+    };
 })(window);

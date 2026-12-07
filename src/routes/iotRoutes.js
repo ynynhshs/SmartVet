@@ -30,8 +30,8 @@ router.use(requireDeviceAuth);
 /**
  * Return today's active daily feeding plan for this feeder (and its pet).
  * Only schedules whose `date` equals today (clinic timezone) are returned.
- * The ESP32 payload is simplified to `[{ "id", "time", "amount" }]`, sorted
- * by time. A pending scale tare is still surfaced once via the
+ * The ESP32 payload is simplified to `[{ "id", "petId", "time", "amount" }]`,
+ * sorted by time. A pending scale tare is still surfaced once via the
  * `X-Tare-Requested` response header (cleared atomically).
  */
 router.get('/feeding-schedules', async (req, res, next) => {
@@ -53,6 +53,7 @@ router.get('/feeding-schedules', async (req, res, next) => {
 
         const serialized = schedules.map((schedule) => ({
             id: schedule._id.toString(),
+            petId: schedule.petId ? schedule.petId.toString() : '',
             time: schedule.timeOfDay,
             amount: schedule.amountGrams
         }));
